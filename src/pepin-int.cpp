@@ -38,6 +38,18 @@ using std::endl;
 
 using namespace PepinIntNS;
 
+// mpz_{get,set}_ui take unsigned long, which is 32 bits on Windows
+static uint64_t mpz_get_u64(const mpz_t z) {
+    if constexpr (sizeof(unsigned long) >= 8) return mpz_get_ui(z);
+    uint64_t r = 0;
+    mpz_export(&r, nullptr, -1, sizeof(r), 0, 0, z);
+    return r;
+}
+static void mpz_set_u64(mpz_t z, uint64_t v) {
+    if constexpr (sizeof(unsigned long) >= 8) mpz_set_ui(z, v);
+    else mpz_import(z, 1, -1, sizeof(v), 0, 0, &v);
+}
+
 template<typename T>
 void Bucket<T>::remove_half(std::mt19937_64& mtrand) {
     const auto orig_size = get_size();
@@ -280,7 +292,7 @@ void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
     const size_t nbits = mpz_sizeinbase(n, 2);
     const size_t tbits = 64 - __builtin_clzll(thresh);
     if (nbits > tbits + target + 1) target = nbits - tbits - 1; // still n > thresh*2^target
-    mpz_set_ui(tmp_z, thresh);
+    mpz_set_u64(tmp_z, thresh);
     mpz_mul_2exp(tmp_z, tmp_z, target);
     while (mpz_cmp(n, tmp_z) > 0) {
         target++;
@@ -313,14 +325,14 @@ void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
         st.binom_calls++;
         const double p = std::ldexp(1.0, -(int)sampl_prob_expbit);
         // libstdc++ takes log(1-p) for p==1, which traps with FE_DIVBYZERO enabled
-        const uint64_t n_ui = mpz_get_ui(n);
+        const uint64_t n_ui = mpz_get_u64(n);
         uint64_t s = 0;
         if (p == 1.0) s = n_ui;
         else if (p > 0 && n_ui > 0) {
             std::binomial_distribution<uint64_t> bin(n_ui, p);
             s = bin(mtrand);
         }
-        mpz_set_ui(samples_needed, s);
+        mpz_set_u64(samples_needed, s);
     } else {
         poisson(n, samples_needed);
     }
@@ -335,8 +347,8 @@ void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
         }
 
         // binomial thinning: keeps Binomial/Poisson(n*p) exactly at n*p/2
-        std::binomial_distribution<uint64_t> thin(mpz_get_ui(samples_needed), 0.5);
-        mpz_set_ui(samples_needed, thin(mtrand));
+        std::binomial_distribution<uint64_t> thin(mpz_get_u64(samples_needed), 0.5);
+        mpz_set_u64(samples_needed, thin(mtrand));
         sampl_prob_expbit++;
         st.halve_thresh++;
         print_verb(2, "Sampl. prob is now: 2**-" << sampl_prob_expbit
@@ -370,7 +382,7 @@ void PepinInt<StorageType>::poisson(mpz_t n_local, mpz_t samples_needed_out)
     }
     st.poisson_calls++;
     if (ni == 0) st.poisson_zero++;
-    mpz_set_ui(samples_needed_out, ni);
+    mpz_set_u64(samples_needed_out, ni);
     print_verb(2, "Poisson mu: " << center << " drew: " << ni);
 }
 
@@ -570,17 +582,18 @@ bool PepinInt<StorageType>::add_clause(const vector<Lit>& cl) {
         magic(cl_tmp, ni);
 
         print_verb(2, "Generating " << ni << " samples");
-        if (!mpz_fits_ulong_p(ni)) {
+        if (mpz_sizeinbase(ni, 2) > 64) {
             cout << "ERROR: ni does not fit a long unsigned int! Value is:" << endl;
             mpz_out_str(stdout, 10, ni);
             cout << endl;
             exit(-1);
         }
-        uint64_t num_samples = mpz_get_ui(ni);
+        uint64_t num_samples = mpz_get_u64(ni);
         if (num_samples >= 2 && mpz_sizeinbase(n, 2) <= 62 &&
-            (((unsigned __int128)num_samples*num_samples) << 20) >= mpz_get_ui(n))
+            // s >= 2^21 means s^2*2^20 >= 2^62 > n; below that, no overflow
+            (num_samples >= (1ULL << 21) || ((num_samples*num_samples) << 20) >= mpz_get_u64(n)))
         {
-            add_distinct_samples(cl_tmp, num_cl_added, num_samples, mpz_get_ui(n));
+            add_distinct_samples(cl_tmp, num_cl_added, num_samples, mpz_get_u64(n));
         } else if (num_samples > 0) {
             add_samples(cl_tmp, num_cl_added, num_samples);
         }
