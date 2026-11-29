@@ -6,7 +6,7 @@ volume of all cubes. The related research paper, published at IJCAI 2023 is
 [Engineering an Efficient Approximate
 DNF-Counter](https://www.ijcai.org/proceedings/2023/226).
 
-The tool takes in a set of cubes from a DNF file, such as this, that has 10
+The tool takes in a set of cubes from a DNF file, such as this, that has 20
 dimensions, and 2 cubes:
 ```plain
 $ cat myfile.dnf
@@ -16,6 +16,21 @@ p dnf 20 2
 ```
 
 And outputs a probabilistically approximate count.
+
+## Pepin is a streaming counter
+Pepin reads the DNF **once, one clause at a time, and never stores the
+formula**. This is what it is built for, and it shapes everything else:
+
+- Memory depends on ε, δ and the number of variables, but not on the number
+  of clauses. The input can be far larger than RAM, or be piped in from
+  another program as it is generated.
+- The `p dnf VARS CLS` header must give the exact number of clauses: the
+  estimate is only available after exactly that many have been read. Weights
+  must be declared before the first clause.
+- Every incoming clause is checked against the whole in-memory sample bucket,
+  about `4·log2(m)·log2(1/δ)/ε²` samples for `m` clauses. The run time is
+  therefore roughly proportional to `m` times that, whatever the structure of
+  the formula.
 
 ## Building
 You can try out Pepin [from your browser](https://www.msoos.org/pepin/).
@@ -80,7 +95,7 @@ slightly faster on small `nvars` with wide clauses, see below.
 
 ## Note on tight (ε, δ) PAC bounds
 Burkhardt, Harris, and Schmitt (*Scalable Algorithms for Approximate DNF
-Model Counting*, Figure 4: n=15,000, m=11,250, ε=0.1, δ=0.05) speculate
+Model Counting*, Figure 1: n=15,000, m=11,250, ε=0.1, δ=0.05) speculate
 that Pepin will "become much slower for the tighter bounds ε=0.1, δ=0.05"
 than at the looser ε=0.8, δ=0.36 it was originally benchmarked on. It
 doesn't — wall times in seconds on monotone random instances:
@@ -110,11 +125,6 @@ w 2 3/4
 
 The weights of variables 1 and 2 are now declared to be 2/3 and 3/4,
 respectively. The rest of the variables will have weight 1/2 by default.
-
-## Current Limitations
-Currently, the algorithm can only return estimate after the exact number of
-clauses have been passed in as promised. This means you must have the `p dnf
-VARS CLS` header correct in your DNF file or the tool will not work.
 
 ## Library Use
 You can install the library with `sudo make install`. Then, the installed
