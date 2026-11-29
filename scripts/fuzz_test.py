@@ -279,8 +279,9 @@ def write_dnf(path, nvars, terms, weights, rng, gz, invalid):
             body.insert(rng.randint(0, len(body)), "c comment between clauses")
     if invalid == "badvar":
         body.append(f"{nvars + rng.randint(1, 10)} 0")
-    if invalid == "lateweight" and body:
-        body.insert(rng.randint(1, len(body)), f"w {rng.randint(1, max(1, nvars))} 1/3")
+    if invalid == "lateweight" and terms:
+        first_cl = next(i for i, l in enumerate(body) if not l.startswith("c"))
+        body.insert(rng.randint(first_cl + 1, len(body)), f"w {rng.randint(1, max(1, nvars))} 1/3")
     lines += body
     data = "\n".join(lines) + "\n"
     if gz:
