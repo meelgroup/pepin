@@ -19,7 +19,7 @@ And outputs a probabilistically approximate count.
 
 ## Pepin is a streaming counter
 Pepin reads the DNF **once, one clause at a time, and never stores the
-formula**. This is what it is built for, and it shapes everything else:
+formula**:
 
 - Memory depends on ε, δ and the number of variables, but not on the number
   of clauses. The input can be far larger than RAM, or be piped in from
