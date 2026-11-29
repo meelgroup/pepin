@@ -1,4 +1,5 @@
 build/
+build-wasm/
 compile_commands*
 .cache
 html/*.js
