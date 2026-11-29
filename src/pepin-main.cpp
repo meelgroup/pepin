@@ -64,7 +64,7 @@ int use_sparse = 0;
         .default_value(var) \
         .help(hhelp)
 
-argparse::ArgumentParser program = argparse::ArgumentParser("arjun", PepinNS::Pepin::get_version_sha1(),
+argparse::ArgumentParser program = argparse::ArgumentParser("pepin",PepinNS::Pepin::get_version_sha1(),
         argparse::default_arguments::help);
 
 void print_version() {
@@ -75,13 +75,12 @@ void print_version() {
 
 void add_dnfs_options() {
     myopt2("-v", "--verb", verb, atoi, "Verbosity");
-    program.add_argument("-v", "--version") \
+    program.add_argument("--version") \
         .action([&](const auto&) {print_version(); exit(0);}) \
         .flag()
         .help("Print version and exit");
     myopt2("--epsilon","-e", epsilon, atof, "epsilon");
     myopt2("--delta","-d", delta, atof, "delta");
-    myopt2("--verb","-v", verb, atoi, "verbosity");
     myopt2("--seed","-s", seed, atoi, "Seed");
     myopt("--eager", force_eager, atoi, "Force eager");
     myopt("--fastcenter", fast_center_calc, atoi, "fast center calculation");
