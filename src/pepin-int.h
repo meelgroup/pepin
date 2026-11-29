@@ -33,6 +33,7 @@
 #include <utility>
 #include <type_traits>
 #include <algorithm>
+#include <unordered_set>
 #include <gmpxx.h>
 #include <string.h>
 #include "pepin.h"
@@ -56,7 +57,7 @@ using std::endl;
 using PepinNS::Lit;
 namespace PepinIntNS {
 
-typedef uint16_t WeightPrec;
+typedef uint32_t WeightPrec;
 
 
 #define print_verb(n, X) \
@@ -257,6 +258,19 @@ private:
     std::vector<Sample> samples;
 };
 
+struct BucketStats {
+    uint64_t remove_sol_calls = 0;
+    uint64_t checked = 0;
+    uint64_t removed_sol = 0;
+    uint64_t lazy_bit = 0;
+    uint64_t lazy_uniform = 0;
+    uint64_t remove_half_calls = 0;
+    uint64_t removed_half = 0;
+    uint64_t slot_new = 0;
+    uint64_t slot_reused = 0;
+    uint64_t max_size = 0;
+};
+
 class ElemDat {
 public:
     explicit ElemDat (uint32_t  _dnf_cl_num)
@@ -281,9 +295,11 @@ public:
     uint64_t add_lazy_common(const uint64_t dnf_cl_num) {
         uint64_t at;
         if (empties.empty()) {
+            st.slot_new++;
             at = elems.add_sample();
             elems_dat.push_back(ElemDat(dnf_cl_num));
         } else {
+            st.slot_reused++;
             at = empties.back();
             empties.pop_back();
             elems.reset_sample(at);
@@ -292,8 +308,10 @@ public:
         return at;
     }
 
-    void add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num);
+    uint64_t add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num);
+    void set_val(uint64_t at, uint32_t var, value v) { elems.set(at, var, v); }
     uint64_t get_size() const { return size; }
+    const BucketStats& stats() const { return st; }
     size_t nVars() const { return nvars; }
 
     void remove_sol(const vector<Lit>& cl,
@@ -325,6 +343,7 @@ public:
     void print_elems_stats(const uint64_t tot_num_dnf_cls) const;
 
 private:
+    BucketStats st;
     uint64_t size = 0;
     uint32_t nvars = 0;
     T elems;
@@ -361,16 +380,15 @@ public:
     void set_force_eager(const int _force_eager) override {
         force_eager = _force_eager;
     }
-    void set_fast_center_calc(const int _fast_center_calc) override {
-        fast_center_calc = _fast_center_calc;
-    }
+    // no-op: the center caches it enabled are gone, the center is now cheap to compute
+    void set_fast_center_calc(const int) override {}
 
     uint32_t new_vars(uint32_t n) override {
         release_assert(nvars == 0);
-        if ((n%4) != 0) {
-            num_fake_vars = 4-(n%4);
-            n += num_fake_vars;
-        }
+        // n == 0 still needs fake vars: the bucket cannot be 0 wide
+        if (n == 0) num_fake_vars = 4;
+        if ((n%4) != 0) num_fake_vars = 4-(n%4);
+        n += num_fake_vars;
         print_verb(2, "fake num vars: " << num_fake_vars);
 
         nvars = n;
@@ -384,10 +402,14 @@ public:
     bool add_clause(const vector<Lit>& cl) override;
     void magic(const vector<Lit>& cl, mpz_t ni);
     void get_cl_precision(const vector<Lit>& cl, mpz_t cl_prec_out);
-    void poisson(mpz_t n_local, mpq_t sampl_prob, mpz_t samples_needed_out);
+    void poisson(mpz_t n_local, mpz_t samples_needed_out);
     void add_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint64_t num_samples);
+    void add_distinct_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num,
+                              const uint64_t num, const uint64_t npoints);
 
     void check_ready() const;
+    void finalize();
+    void print_stats() const;
     const mpf_t* get_low_prec_appx_num_points() const override;
     const mpf_t* get_low_prec_appx_weighted_sol() const override;
     const mpq_t* get_appx_weighted_sol() const override;
@@ -398,6 +420,21 @@ public:
             const uint32_t dividend,
             const uint32_t divisor) override
     {
+        if (num_cl_added > 0) {
+            cout << "ERROR: weight of var " << var+1
+                << " set after clauses were added. Weights must come first." << endl;
+            exit(-1);
+        }
+        if (var >= nvars - num_fake_vars) {
+            cout << "ERROR: weight given for var " << var+1
+                << " but there are only " << nvars - num_fake_vars << " vars" << endl;
+            exit(-1);
+        }
+        if (divisor == 0 || dividend > divisor) {
+            cout << "ERROR: weight of var " << var+1 << " is " << dividend << "/" << divisor
+                << ", it must be in [0,1] with a nonzero divisor" << endl;
+            exit(-1);
+        }
         if (!(dividend == 1 && divisor == 2)) all_default_weights = false;
         weights[var].dividend = dividend;
         weights[var].divisor = divisor;
@@ -426,40 +463,45 @@ private:
     uint64_t thresh = 0; //intentionally wrong
     mpq_t sampl_prob;
     uint32_t sampl_prob_expbit = 0;
-    uint32_t sampl_prob_expbit_before_approx = std::numeric_limits<uint32_t>::max();
-    uint32_t sampl_prob_expbit_before_magic = std::numeric_limits<uint32_t>::max();
     mpz_t prod_precision;
     Bucket<StorageType> bucket;
     uint64_t num_cl_added = 0;
     uint32_t verbosity;
     bool force_eager = false;
     double last_10k_time;
-    int fast_center_calc = true;
     uint64_t added_samples_during_processing = 0;
     std::mt19937_64 mtrand;
 
-    uint64_t lazy_samples_called = 0;
-    uint64_t samples_called = 0;
-
-    //Values that are re-calculated ONLY when needed
-    mpz_t last_n_magic;
-    mpq_t center_magic;
-    mpz_t last_n_appx;
-    mpq_t center_for_a;
+    struct Stats {
+        uint64_t cls_empty = 0;
+        uint64_t cls_contradictory = 0;
+        uint64_t cls_dup_lits = 0;
+        uint64_t cls_fast_prec = 0;
+        uint64_t cls_weighted_prec = 0;
+        uint64_t cls_zero_prec = 0;
+        uint64_t cls_got_samples = 0;
+        uint64_t samples_added = 0;
+        uint64_t binom_calls = 0;
+        uint64_t cls_distinct = 0;
+        uint64_t samples_distinct = 0;
+        uint64_t poisson_calls = 0;
+        uint64_t poisson_zero = 0;
+        uint64_t halve_quick = 0;
+        uint64_t halve_thresh = 0;
+    } st;
 
     //constant values
     mpq_t constant_one;
-    mpz_t constant_one_z;
-    mpq_t constant_half;
-    mpq_t constant_hundred;
-    mpq_t constant_very_small_center;
 
     //temporaries
-    mpq_t center_100;
     mpz_t n;
     mpz_t ni_plus_bucketsz;
     mpz_t ni;
+    mpz_t tmp_z;
     vector<Lit> cl_tmp;
+    vector<uint32_t> free_digits;
+    vector<uint64_t> chosen;
+    std::unordered_set<uint64_t> chosen_set;
 
     // Return
     bool ret_set = false;

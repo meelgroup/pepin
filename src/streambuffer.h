@@ -176,6 +176,10 @@ public:
                 std::cerr << "ERROR: divisor is negative!" << std::endl;
                 exit(-1);
             }
+            if (tail > std::numeric_limits<uint32_t>::max()) {
+                std::cerr << "ERROR: divisor is too large!" << std::endl;
+                exit(-1);
+            }
             divisor = tail;
         } else {
             std::cerr << "ERROR: Only dividend was provided!" << std::endl;

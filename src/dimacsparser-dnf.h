@@ -195,7 +195,23 @@ bool DimacsParser<C, S>::parseWeight(C& in)
                 cout << "ERROR: Cannot define weight of literal 0!" << endl;
                 exit(-1);
             }
+            if (!header_found) {
+                cout << "ERROR: weight given before the 'p dnf' header on line " << lineNum+1 << endl;
+                exit(-1);
+            }
+            if (std::abs((int64_t)slit) > num_header_vars) {
+                cout << "ERROR: weight given for var " << std::abs((int64_t)slit)
+                    << " but header has only " << num_header_vars << " vars, line " << lineNum+1 << endl;
+                exit(-1);
+            }
+            if (divisor == 0 || dividend > divisor) {
+                cout << "ERROR: weight " << dividend << "/" << divisor
+                    << " is not in [0,1], line " << lineNum+1 << endl;
+                exit(-1);
+            }
             uint32_t var = std::abs(slit)-1;
+            // the weight of -x is the probability of x being false
+            if (slit < 0) dividend = divisor - dividend;
             solver->set_var_weight(var, dividend, divisor);
             return true;
         } else {
@@ -277,6 +293,11 @@ bool DimacsParser<C, S>::parse_and_add_clause(C& in)
         return false;
     }
     lineNum++;
+    if ((int64_t)norm_clauses_added >= num_header_cls) {
+        cout << "ERROR: more clauses than the " << num_header_cls
+            << " declared in the header, at line " << lineNum << endl;
+        return false;
+    }
     solver->add_clause(lits);
     norm_clauses_added++;
     return true;
@@ -342,6 +363,15 @@ bool DimacsParser<C, S>::parse_DIMACS(
 
     C in(input_stream);
     if ( !parse_DIMACS_main(in)) {
+        return false;
+    }
+    if (!header_found) {
+        cout << "ERROR: no 'p dnf vars cls' header found" << endl;
+        return false;
+    }
+    if ((int64_t)norm_clauses_added != num_header_cls) {
+        cout << "ERROR: header declared " << num_header_cls << " clauses but "
+            << norm_clauses_added << " were found" << endl;
         return false;
     }
 

@@ -83,7 +83,7 @@ void add_dnfs_options() {
     myopt2("--delta","-d", delta, atof, "delta");
     myopt2("--seed","-s", seed, atoi, "Seed");
     myopt("--eager", force_eager, atoi, "Force eager");
-    myopt("--fastcenter", fast_center_calc, atoi, "fast center calculation");
+    myopt("--fastcenter", fast_center_calc, atoi, "Ignored, kept for compatibility");
     myopt("--sparse", use_sparse, atoi, "Sample representation: 0=dense (default), 1=hash (2 is an alias)");
 
     program.add_argument("files").remaining().help("input file and output file");
@@ -148,6 +148,10 @@ int main(int argc, char** argv)
     } catch (const std::exception& err) {
         std::cerr << err.what() << std::endl;
         std::cerr << program;
+        exit(-1);
+    }
+    if (!(epsilon > 0) || !(delta > 0 && delta < 1)) {
+        cout << "ERROR: epsilon must be > 0 and delta must be in (0,1)" << endl;
         exit(-1);
     }
     PepinNS::RepresentationType repr;

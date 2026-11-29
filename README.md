@@ -145,18 +145,22 @@ The library is clean -- it cleans up after itself, you can have more than one
 in memory, you can even run them in parallel, if you wish.
 
 ## Fuzzing
-You can fuzz by building DNFKLM from
-[here](https://gitlab.com/Shrotri/DNF_Counting/), putting the resulting
-`DNFKLM` binary into `build/`, and then:
+`fuzz_test.py` generates random DNFs (weighted, unweighted, edge cases, invalid
+inputs), runs both representations, and checks them against an exact count from
+[ganak](https://github.com/meelgroup/ganak) (found at `../ganak/build/ganak` or in
+`PATH`, or given with `--ganak`), brute force for tiny instances, or
+[DNFKLM](https://gitlab.com/Shrotri/DNF_Counting/) (`./DNFKLM`) for big unweighted
+ones. It checks that results are within ε at a rate allowed by δ, and prints
+how often each of pepin's internal code paths (`c [stats]` lines) was exercised.
 ```bash
 cd build
 ln -s ../scripts/* .
-./build_norm.sh
-mkdir -f tests
-./fuzz_test.py
+./fuzz_test.py                  # 30s on all physical cores
+./fuzz_test.py -j 12 --only 5000
+./fuzz_test.py --replay SEED    # re-run a failing test, keeps its file in out/
+./fuzz_session.sh --num 16      # tmux windows fuzzing forever
 ```
-
-You can check `fuzz_test.py` to adjust etc.
+Failing inputs are kept in `out/` with a `.txt` describing the failure.
 
 ## License
 MIT license all the way through
