@@ -358,8 +358,6 @@ private:
 // Base class for runtime polymorphism
 struct PepinIntBase {
     virtual ~PepinIntBase() {}
-    virtual void set_force_eager(const int _force_eager) = 0;
-    virtual void set_fast_center_calc(const int _fast_center_calc) = 0;
     virtual uint32_t new_vars(uint32_t n) = 0;
     virtual bool add_clause(const vector<Lit>& cl) = 0;
     virtual uint32_t nVars() const = 0;
@@ -376,12 +374,6 @@ public:
     PepinInt(const double _epsilon, const double _delta, const uint32_t seed,
               const uint32_t verbosity = 1);
     ~PepinInt();
-
-    void set_force_eager(const int _force_eager) override {
-        force_eager = _force_eager;
-    }
-    // no-op: the center caches it enabled are gone, the center is now cheap to compute
-    void set_fast_center_calc(const int) override {}
 
     uint32_t new_vars(uint32_t n) override {
         release_assert(nvars == 0);
@@ -467,7 +459,6 @@ private:
     Bucket<StorageType> bucket;
     uint64_t num_cl_added = 0;
     uint32_t verbosity;
-    bool force_eager = false;
     double last_10k_time;
     uint64_t added_samples_during_processing = 0;
     std::mt19937_64 mtrand;

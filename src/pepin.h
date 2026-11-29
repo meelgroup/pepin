@@ -125,8 +125,6 @@ struct Pepin {
               const uint32_t verbosity = 0, const RepresentationType repr = RepresentationType::DENSE);
     ~Pepin();
 
-    void set_force_eager(const int force_eager);
-    void set_fast_center_calc(const int fast_center_calc);
     uint32_t new_vars(const uint32_t n);
     bool add_clause(const std::vector<Lit>& cl);
     uint32_t nVars() const;

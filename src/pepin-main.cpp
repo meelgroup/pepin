@@ -49,8 +49,6 @@ int seed = 1;
 double epsilon = 0.5;
 double delta = 0.36;
 PepinNS::Pepin* dnfs;
-int force_eager = false;
-int fast_center_calc = 1;
 int use_sparse = 0;
 
 #define myopt(name, var, fun, hhelp) \
@@ -82,8 +80,6 @@ void add_dnfs_options() {
     myopt2("--epsilon","-e", epsilon, atof, "epsilon");
     myopt2("--delta","-d", delta, atof, "delta");
     myopt2("--seed","-s", seed, atoi, "Seed");
-    myopt("--eager", force_eager, atoi, "Force eager");
-    myopt("--fastcenter", fast_center_calc, atoi, "Ignored, kept for compatibility");
     myopt("--sparse", use_sparse, atoi, "Sample representation: 0=dense (default), 1=hash (2 is an alias)");
 
     program.add_argument("files").remaining().help("input file and output file");
@@ -164,8 +160,6 @@ int main(int argc, char** argv)
         exit(-1);
     }
     dnfs = new PepinNS::Pepin(epsilon, delta, seed, verb, repr);
-    dnfs->set_force_eager(force_eager);
-    dnfs->set_fast_center_calc(fast_center_calc);
 
     cout << "c [dnfs] Pepin Version: " << dnfs->get_version_sha1() << endl;
     if (verb >= 2) {
