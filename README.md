@@ -33,7 +33,7 @@ formula**:
   the formula.
 
 ## Building
-You can try out Pepin [from your browser](https://www.msoos.org/pepin/).
+You can try out Pepin [from your browser](https://meelgroup.github.io/pepin/).
 
 We suggest downloading a [released
 binary](https://github.com/meelgroup/pepin/releases). You can also use it via
