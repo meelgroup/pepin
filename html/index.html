@@ -133,7 +133,7 @@
 
         <div>
             <button id="run-button">Run pepin.js</button>
-            <button id="cancel-button">Cancel</button>
+            <button id="cancel-button" disabled>Cancel</button>
             <span id="status" class="status">Loading WebAssembly module...</span>
             <div class="progress-container">
                 <div id="progress-bar"></div>
@@ -211,6 +211,11 @@
             return URL.createObjectURL(blob);
         }
 
+        let cancelRun = null;
+        document.getElementById('cancel-button').addEventListener('click', function() {
+            if (cancelRun) cancelRun();
+        });
+
         // Main execution logic
         document.getElementById('run-button').addEventListener('click', async function() {
             const inputContent = document.getElementById('input-content').value;
@@ -231,6 +236,17 @@
             const workerUrl = createEmscriptenWorker();
             const worker = new Worker(workerUrl);
 
+            function finish(status) {
+                worker.terminate();
+                URL.revokeObjectURL(workerUrl);
+                cancelRun = null;
+                document.getElementById('status').textContent = status;
+                document.getElementById('run-button').disabled = false;
+                document.getElementById('cancel-button').disabled = true;
+            }
+            cancelRun = () => finish('Cancelled');
+            document.getElementById('cancel-button').disabled = false;
+
             worker.onmessage = function(e) {
                 switch (e.data.type) {
                     case 'output':
@@ -249,17 +265,11 @@
                         });
                         break;
                     case 'done':
-                        document.getElementById('status').textContent = 'Completed';
-                        document.getElementById('run-button').disabled = false;
-                        worker.terminate();
-                        URL.revokeObjectURL(workerUrl);
+                        finish('Completed');
                         break;
                     case 'error':
                         outputDiv.textContent += 'Error: ' + e.data.content + '\n';
-                        document.getElementById('status').textContent = 'Failed';
-                        document.getElementById('run-button').disabled = false;
-                        worker.terminate();
-                        URL.revokeObjectURL(workerUrl);
+                        finish('Failed');
                         break;
                 }
             };
