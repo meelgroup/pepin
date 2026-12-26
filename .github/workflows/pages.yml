@@ -1,0 +1,76 @@
+name: pages
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - uses: mymindstorm/setup-emsdk@v16
+      with:
+        version: 5.0.2
+
+    - name: Build GMP for wasm
+      working-directory: ${{ runner.temp }}
+      run: |
+        PREFIX="$(em-config CACHE)/sysroot"
+        wget --tries=5 https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+        echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp-6.3.0.tar.xz" | sha256sum -c
+        tar xf gmp-6.3.0.tar.xz
+        cd gmp-6.3.0
+        emconfigure ./configure --disable-assembly --disable-shared --host wasm32 --enable-cxx --prefix="$PREFIX"
+        emmake make -j$(nproc)
+        emmake make install
+
+    - name: Build pepin for wasm
+      run: |
+        emcmake cmake -S . -B build-wasm \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DBUILD_SHARED_LIBS=OFF \
+          -DENABLE_TESTING=OFF \
+          -DNOZLIB=ON
+        cmake --build build-wasm -j$(nproc)
+
+    - name: Test
+      run: |
+        printf 'p dnf 20 2\n1 2 3 0\n1 -5 0\n' > t.dnf
+        for sparse in 0 1; do
+          node build-wasm/pepin.js --epsilon 0.15 --delta 0.1 --sparse $sparse /dev/stdin < t.dnf | tee out.txt
+          # exact count is 327680
+          awk '/Low-precision approx num points:/ {n=$NF} END {exit !(n > 278528 && n < 376832)}' out.txt
+        done
+
+    - name: Assemble site
+      run: |
+        mkdir _site
+        cp html/index.html build-wasm/pepin.js build-wasm/pepin.wasm _site/
+
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - id: deployment
+      uses: actions/deploy-pages@v5
