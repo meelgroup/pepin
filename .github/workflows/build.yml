@@ -20,6 +20,12 @@ jobs:
             staticcompile: OFF
 
     steps:
+    - name: checkout
+      uses: actions/checkout@v4
+      with:
+        path: project
+        submodules: 'true'
+
     - name: Set up MSYS2
       if: contains(matrix.os, 'windows')
       uses: msys2/setup-msys2@v2
@@ -40,19 +46,10 @@ jobs:
 
     - name: Install gmp for Mac
       if: contains(matrix.os, 'macos')
+      # not into /usr/local: on Intel that is Homebrew's, and a mix of two GMPs crashes
       run: |
-        for url in https://gmplib.org/download/gmp https://ftpmirror.gnu.org/gnu/gmp https://ftp.gnu.org/gnu/gmp; do
-          curl -fL --retry 2 --connect-timeout 30 --max-time 300 -o gmp-6.3.0.tar.xz "$url/gmp-6.3.0.tar.xz" &&
-            echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp-6.3.0.tar.xz" | shasum -a 256 -c && break
-          rm -f gmp-6.3.0.tar.xz
-        done
-        test -f gmp-6.3.0.tar.xz
-        tar xf gmp-6.3.0.tar.xz
-        cd gmp-6.3.0
-        ./configure --enable-static -enable-cxx --enable-shared --with-pic
-        make -j8
-        sudo make install
-        cd ..
+        sh project/python/build_gmp.sh "$HOME/gmp" --enable-static --enable-shared --with-pic
+        echo "CMAKE_PREFIX_PATH=$HOME/gmp" >> "$GITHUB_ENV"
 
     - name: Install zlib for Mac dynamic
       if: contains(matrix.os, 'macos') && matrix.staticcompile == 'OFF'
@@ -75,12 +72,6 @@ jobs:
         make -j8
         sudo make install
         cd ..
-
-    - name: checkout
-      uses: actions/checkout@v4
-      with:
-        path: project
-        submodules: 'true'
 
     - name: Configure & build (Windows)
       if: contains(matrix.os, 'windows')
