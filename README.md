@@ -28,9 +28,31 @@ formula**:
   guarantee: `--print-every N` prints it every `N` clauses, and the library can
   be asked at any point. The header is `p dnf VARS`; a clause count after it,
   as in the old format, is ignored. Weights must be declared before the first clause.
-- Every incoming clause is checked against the in-memory sample bucket, at most
-  `max(12·ln(8/δ)/ε², 6·ln(2(i+1)(i+2)/δ))` samples at clause `i`.
-- The guarantee is proven in Lean 4, see [proofs/](proofs/).
+
+## Changes from the IJCAI'23 paper
+- **Streaming**: the paper's threshold depends on the total number of clauses `m`. Here clause
+  `i` gets `max(12·ln(8/δ)/ε², 6·ln(2(i+1)(i+2)/δ))`, so `m` need not be known, and the
+  guarantee holds after every clause.
+- **Starting rate**: the paper samples with probability 1 at first, which its analysis does not
+  cover when the union is smaller than a quarter of the threshold. Pepin now starts at a rate
+  of `2^k0 ≥ 3·ln(8/δ)/ε²` expected copies per point.
+- **Sampling**: new copies are always drawn by Poisson. Each copy draws its survival level once,
+  when it is made, instead of flipping a coin at every halving. The law is the same, but the
+  run becomes a fixed function of independent draws.
+- The smaller threshold makes Pepin 1.4–9x faster at ε ≤ 0.3.
+
+## Proof
+[proofs/](proofs/) has a Lean 4 proof (`lake build`, no `sorry`) that after any number of
+clauses the estimate is within `1 ± ε` of the true count, except with probability at most δ,
+for `ε ≤ 1`. The proof is about a model of the sampler, so it relies on:
+- the C++ code matching that model (checked by reading the code and by fuzzing);
+- the PRNG and the lazily drawn variable values behaving like independent fair coins (for a
+  weight `p/q`, the hash representation is off by up to `q/2^32`);
+- the stopping point not depending on Pepin's random choices;
+- `double` rounding in the thresholds and the Poisson mean being harmless;
+- the compiler, libstdc++, GMP, the Lean kernel and Mathlib being correct.
+
+[proofs/README.md](proofs/README.md) lists every assumption in detail, and the credits.
 
 ## Building
 You can try out Pepin [from your browser](https://meelgroup.github.io/pepin/), or
