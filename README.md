@@ -120,23 +120,25 @@ header file `pepin/pepin.h` can be used as a library:
 ```cpp
 #include <pepin/pepin.h>
 #include <iostream>
-#include <iomanip>
-#include <vector>
 using namespace PepinNS;
 
 int main() {
-  Pepin pepin;
+  Pepin pepin(0.1, 0.05); // epsilon, delta
   pepin.new_vars(20);
+  pepin.set_var_weight(0, 2, 3); // var 1 is true with probability 2/3
 
-  typedef std::vector<Lit> CL;
-  pepin.add_clause(CL{itol(1), itol(2), itol(3)});
-  pepin.add_clause(CL{itol(1), itol(-5)});
-  auto weigh_nsols = pepin.get_low_prec_appx_weighted_sol();
-  std::cout << "Solution: " << std::scientific << *weigh_nsols << "std::endl;
-
+  pepin.add_clause({itol(1), itol(2), itol(3)});
+  std::cout << "After 1 cube: " << *pepin.get_low_prec_appx_weighted_sol() << std::endl;
+  pepin.add_clause({itol(1), itol(-5)});
+  std::cout << "After 2 cubes: " << *pepin.get_low_prec_appx_weighted_sol() << std::endl;
   return 0;
 }
 ```
+
+The estimates are probabilities: the chance that an assignment, drawn by the
+weights, satisfies the DNF; here about `5/12` at the end.
+`get_low_prec_appx_num_points()` gives the number of satisfying assignments
+instead (without weights). Results can be asked for after any clause.
 
 The library is clean -- it cleans up after itself, you can have more than one
 in memory, you can even run them in parallel, if you wish.
