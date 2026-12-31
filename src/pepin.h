@@ -35,7 +35,7 @@ namespace PepinNS {
 enum class RepresentationType {
     DENSE = 0,
     HASH = 2,
-    AUTO = 3 // picked from nvars, number of clauses, epsilon and delta
+    AUTO = 3 // picked from nvars, epsilon and delta
 };
 
 struct PepinPrivate;
@@ -126,18 +126,26 @@ struct Pepin {
               const uint32_t verbosity = 0, const RepresentationType repr = RepresentationType::AUTO);
     ~Pepin();
 
+    // Call once, before anything else. Returns the number of variables rounded up
+    // to a multiple of 4, as does nVars(); only the first n can be used.
     uint32_t new_vars(const uint32_t n);
+    // A cube (conjunction of literals). Always returns true.
     bool add_clause(const std::vector<Lit>& cl);
     uint32_t nVars() const;
+    // Variable var (0-based) is true with probability dividend/divisor, default 1/2.
+    // All weights must be set before the first clause.
     void set_var_weight(
             const uint32_t var,
             const uint32_t dividend,
             const uint32_t divisor);
 
     // All results can be asked for at any point, after any number of clauses.
+    // The pointers point into this object: copy the value, the next query overwrites it.
     static const char* get_version_sha1();
     static const char* get_compilation_env();
+    // Number of satisfying assignments; with weights, of the expanded points
     const mpf_t* get_low_prec_appx_num_points() const;
+    // Probability that a random assignment, drawn by the weights, satisfies the DNF
     const mpf_t* get_low_prec_appx_weighted_sol() const;
     const mpq_t* get_appx_weighted_sol() const;
     void print_stats() const;

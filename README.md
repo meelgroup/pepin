@@ -1,38 +1,122 @@
 # Pepin
-Pepin is a DNF streaming counting tool that gives the number of approximate
-points in a volume given a set of n-dimensional boxes that may intersect. Think
-of it as a tool that takes a set of cubes in space and approximates the total
-volume of all cubes. The related research paper, published at IJCAI 2023 is
-[Engineering an Efficient Approximate
-DNF-Counter](https://www.ijcai.org/proceedings/2023/226).
+Pepin is a streaming approximate counter for DNF formulas. It estimates how many
+assignments satisfy a DNF, or with weights, the probability that a random
+assignment does. With probability at least 1-δ, the estimate is within a factor
+1±ε of the truth. Geometrically, it estimates the volume of a union of
+overlapping boxes in n dimensions. It is based on the IJCAI 2023 paper
+[Engineering an Efficient Approximate DNF-Counter](https://www.ijcai.org/proceedings/2023/226),
+and its guarantee is [proven in Lean 4](#proof).
 
-The tool takes in a set of cubes from a DNF file, such as this, that has 20
-dimensions, and 2 cubes:
+Try it [in your browser](https://meelgroup.github.io/pepin/), or watch
+[a visualization of how it works](https://meelgroup.github.io/pepin/visualize.html).
+
+## Pepin is a streaming counter
+Pepin reads the DNF **once, one cube at a time, and never stores the formula**:
+
+- Memory depends on ε, δ and the number of variables, not on the number of
+  cubes. The input can be far larger than RAM, or be piped in from another
+  program as it is generated.
+- The estimate can be read after any cube, with the same (ε, δ) guarantee.
+
+## Installing
+- Binaries: [releases](https://github.com/meelgroup/pepin/releases).
+- Python: `pip install pypepin`, see [Python](#python).
+- Nix: `nix shell github:meelgroup/pepin#pepin`.
+- From source:
+  ```shell
+  sudo apt-get install libgmp-dev zlib1g-dev cmake build-essential git
+  git clone --recurse-submodules https://github.com/meelgroup/pepin
+  cd pepin && mkdir build && cd build
+  cmake .. && make -j$(nproc)
+  ```
+
+## Usage
 ```plain
 $ cat myfile.dnf
 p dnf 20
 1 2 3 0
 1 -5 0
+$ ./pepin --epsilon 0.15 --delta 0.1 myfile.dnf
+[...]
+c [dnfs] Low-precision approx num points: 327936
+c [dnfs] Weight no. solutions: 1281/4096
 ```
+The file has 20 variables and two cubes: `x1 ∧ x2 ∧ x3` (2^17 = 131072
+solutions) and `x1 ∧ ¬x5` (2^18 = 262144). They share the 2^16 solutions of
+`x1 ∧ x2 ∧ x3 ∧ ¬x5`, so the exact count is 327680. Pepin's estimate is 0.08%
+off, well within the 15% allowed. `Weight no. solutions` is the fraction of all
+assignments that satisfy the DNF: 1281/4096 ≈ 327936/2^20.
 
-And outputs a probabilistically approximate count.
+Options: `--epsilon`, `--delta`, `--seed`, `--print-every N` (print the estimate
+after every `N` cubes) and `--sparse` (`auto`, `0` dense or `1` hash: how
+samples are stored). The input may be gzipped.
 
-## Pepin is a streaming counter
-Pepin reads the DNF **once, one clause at a time, and never stores the
-formula**:
+### Input format
+- The header `p dnf VARS` comes first. A cube count after `VARS`, as in the old
+  format, is ignored. `p cnf` gives a warning, and the file is still read as a
+  DNF.
+- Each cube is one line of nonzero literals ending in `0`. A negative number is
+  a negated variable.
+- `c` lines are comments.
+- `w LIT WEIGHT` sets the probability that `LIT` is true, before the first
+  cube and once per variable. `WEIGHT` is a fraction such as `2/3`, a decimal
+  such as `0.25`, or `0` or `1`. `w -3 1/4` means `x3` is false with
+  probability 1/4. Unset variables have weight 1/2.
 
-- Memory depends on ε, δ and the number of variables, but not on the number
-  of clauses. The input can be far larger than RAM, or be piped in from
-  another program as it is generated.
-- The estimate is available after any number of clauses, with the same (ε, δ)
-  guarantee: `--print-every N` prints it every `N` clauses, and the library can
-  be asked at any point. The header is `p dnf VARS`; a clause count after it,
-  as in the old format, is ignored. Weights must be declared before the first clause.
+Tabs, two cubes on a line, a cube split over lines, a malformed weight and
+anything else that is not of this form are errors.
+
+## Python
+```shell
+pip install pypepin
+```
+```python
+from fractions import Fraction
+from pypepin import Counter
+
+c = Counter(20, epsilon=0.1, delta=0.05)  # variables 1..20
+c.set_weight(1, Fraction(2, 3))           # x1 is true with probability 2/3, the rest 1/2
+c.add_cube([1, 2, 3])                     # x1 and x2 and x3
+print("after 1 cube: ", float(c.estimate()))  # about 1/6
+c.add_cube([1, -5])                       # x1 and not x5
+print("after 2 cubes:", float(c.estimate()))  # about 5/12
+
+u = Counter(20, epsilon=0.1, delta=0.05)
+u.add_cubes([[1, 2, 3], [1, -5]])
+print("solutions:", int(u.count()))       # about 327680
+```
+`estimate()` is a `Fraction`. With the same seed and representation, it is
+exactly the `pepin` binary's result on the same input. See
+[python/README.md](python/README.md) for the whole interface.
+
+## C++ library
+`make install` installs the library and its header `pepin/pepin.h`:
+```cpp
+#include <pepin/pepin.h>
+#include <iostream>
+using namespace PepinNS;
+
+int main() {
+  Pepin pepin(0.1, 0.05); // epsilon, delta
+  pepin.new_vars(20);
+  pepin.set_var_weight(0, 2, 3); // var 1 is true with probability 2/3
+
+  pepin.add_clause({itol(1), itol(2), itol(3)});
+  std::cout << "After 1 cube: " << *pepin.get_low_prec_appx_weighted_sol() << std::endl;
+  pepin.add_clause({itol(1), itol(-5)});
+  std::cout << "After 2 cubes: " << *pepin.get_low_prec_appx_weighted_sol() << std::endl;
+  return 0;
+}
+```
+The estimates are probabilities, here about 5/12 at the end.
+`get_low_prec_appx_num_points()` gives the number of solutions instead (without
+weights), and `get_appx_weighted_sol()` the exact `mpq_t`. Instances are
+independent and can run in parallel threads.
 
 ## Changes from the IJCAI'23 paper
-- **Streaming**: the paper's threshold depends on the total number of clauses `m`. Here clause
+- **Streaming**: the paper's threshold depends on the total number of cubes `m`. Here cube
   `i` gets `max(12·ln(8/δ)/ε², 6·ln(2(i+1)(i+2)/δ))`, so `m` need not be known, and the
-  guarantee holds after every clause.
+  guarantee holds after every cube.
 - **Starting rate**: the paper samples with probability 1 at first, which its analysis does not
   cover when the union is smaller than a quarter of the threshold. Pepin now starts at a rate
   of `2^k0 ≥ 3·ln(8/δ)/ε²` expected copies per point.
@@ -44,7 +128,7 @@ formula**:
 
 ## Proof
 [proofs/](proofs/) has a Lean 4 proof (`lake build`, no `sorry`) that after any number of
-clauses the estimate is within `1 ± ε` of the true count, except with probability at most δ,
+cubes the estimate is within `1 ± ε` of the true count, except with probability at most δ,
 for `ε ≤ 1`. The proof is about a model of the sampler, so it relies on:
 - the C++ code matching that model (checked by reading the code and by fuzzing);
 - the PRNG and the lazily drawn variable values behaving like independent fair coins (for a
@@ -55,109 +139,23 @@ for `ε ≤ 1`. The proof is about a model of the sampler, so it relies on:
 
 [proofs/README.md](proofs/README.md) lists every assumption in detail, and the credits.
 
-## Building
-You can try out Pepin [from your browser](https://meelgroup.github.io/pepin/), or
-watch [a visualization of how it works](https://meelgroup.github.io/pepin/visualize.html).
+## Testing
+`ctest` in `build/` runs the parser tests (needs `pip install lit`), checks of
+the binary and the library against exact counts, and a short fuzz run. Build
+with `-DBUILD_PYTHON_EXTENSION=ON` to also test the Python module.
 
-We suggest downloading a [released
-binary](https://github.com/meelgroup/pepin/releases). You can also use it via
-Nix: simply [install Nix](https://nixos.org/download/) and then:
-```shell
-nix shell github:meelgroup/pepin#pepin
-```
-You will then have the `pepin` binary available in your path.
-
-If you want to build it from source, you can do so with the following commands:
-```plain
-sudo apt-get install libgmp-dev zlib1g-dev cmake build-essential git
-git clone https://github.com/meelgroup/pepin
-mkdir build
-cd build
-cmake ..
-make
-```
-
-## Usage
-Run it via:
-```plain
-./pepin --epsilon 0.15 --delta 0.1 myfile.dnf
-[...]
-c [dnfs] Low-precision approx num points: 348672
-```
-
-Notice that the cube `1 2 3` has `2**17=131072` points, and `1 -5` has
-`2**18=262144`, so a total of 393216. But they overlap, `1 2 3 -5` is counted
-twice. So the exact number is: 327680. Hence, we over-approximated a bit here.
-The error is `1.0-348672/327680=-0.064`, so about 6.4%. This is well below the
-advertised 15% error allowed (i.e. epsilon 0.15).
-
-## Sample Representation
-Pepin automatically picks how it stores its samples. If you suspect the other
-representation could be faster, try `--sparse 0` (dense) or `--sparse 1` (hash).
-Dense stores every variable of each sample, while hash stores only the variables
-of the clause that generated it and derives the rest on demand.
-
-## Weighted Counting
-Pepin is a streaming, weighted approximate model. Because it works with data
-streams, you must declare the weights of all literals before you start the
-stream. Hence, the weights need to be declared at the top of the DNF file. Here
-is an example:
-```plain
-$ cat myfile-weighted.dnf
-p dnf 20
-w 1 2/3
-w 2 3/4
-1 2 3 0
-1 -5 0
-```
-
-The weights of variables 1 and 2 are now declared to be 2/3 and 3/4,
-respectively. The rest of the variables will have weight 1/2 by default.
-
-## Library Use
-You can install the library with `sudo make install`. Then, the installed
-header file `pepin/pepin.h` can be used as a library:
-```cpp
-#include <pepin/pepin.h>
-#include <iostream>
-#include <iomanip>
-#include <vector>
-using namespace PepinNS;
-
-int main() {
-  Pepin pepin;
-  pepin.new_vars(20);
-
-  typedef std::vector<Lit> CL;
-  pepin.add_clause(CL{itol(1), itol(2), itol(3)});
-  pepin.add_clause(CL{itol(1), itol(-5)});
-  auto weigh_nsols = pepin.get_low_prec_appx_weighted_sol();
-  std::cout << "Solution: " << std::scientific << *weigh_nsols << "std::endl;
-
-  return 0;
-}
-```
-
-The library is clean -- it cleans up after itself, you can have more than one
-in memory, you can even run them in parallel, if you wish.
-
-## Fuzzing
-`fuzz_test.py` generates random DNFs (weighted, unweighted, edge cases, invalid
-inputs), runs both representations, and checks them against an exact count from
-[ganak](https://github.com/meelgroup/ganak) (found at `../ganak/build/ganak` or in
-`PATH`, or given with `--ganak`), brute force for tiny instances, or
-[DNFKLM](https://gitlab.com/Shrotri/DNF_Counting/) (`./DNFKLM`) for big unweighted
-ones. It checks that results are within ε at a rate allowed by δ, and prints
-how often each of pepin's internal code paths (`c [stats]` lines) was exercised.
+`scripts/fuzz_test.py` fuzzes the binary and the library with random DNFs:
+weighted, unweighted, edge cases and invalid input. It checks every
+representation against exact counts from
+[ganak](https://github.com/meelgroup/ganak) or brute force, or against
+[DNFKLM](https://gitlab.com/Shrotri/DNF_Counting/) for big unweighted ones:
 ```bash
 cd build
 ln -s ../scripts/* .
 ./fuzz_test.py                  # 30s on all physical cores
-./fuzz_test.py -j 12 --only 5000
-./fuzz_test.py --replay SEED    # re-run a failing test, keeps its file in out/
+./fuzz_test.py --replay SEED    # re-run a failure, keeping its file in out/
 ./fuzz_session.sh --num 16      # tmux windows fuzzing forever
 ```
-Failing inputs are kept in `out/` with a `.txt` describing the failure.
 
 ## License
-MIT license all the way through
+MIT

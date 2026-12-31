@@ -1,0 +1,5 @@
+c RUN: not %pepin -e -1 %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: epsilon must be > 0
+p dnf 10
+1 2 0
+-3 4 0

@@ -1,0 +1,6 @@
+c RUN: %pepin --sparse 0 %s 2>&1 | %OutputCheck %s
+c CHECK-L: representation: DENSE
+c CHECK-L: Weight no. solutions:
+p dnf 10
+1 2 0
+-3 4 0

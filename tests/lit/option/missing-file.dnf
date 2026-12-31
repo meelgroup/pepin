@@ -1,0 +1,2 @@
+c RUN: not %pepin %t.nonexistent 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR! Could not open file

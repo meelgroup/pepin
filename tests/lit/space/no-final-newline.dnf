@@ -1,0 +1,3 @@
+c RUN: printf 'p dnf 5\n1 2 0' > %t
+c RUN: %pepin %t 2>&1 | %OutputCheck %s
+c CHECK-L: Weight no. solutions:

@@ -1,0 +1,5 @@
+c RUN: %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: c WARNING: header should be 'p dnf VARS', got 'p cnf' on line 4
+c CHECK: header says num vars:  +5
+p cnf 5 1
+1 0

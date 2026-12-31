@@ -1,0 +1,7 @@
+c RUN: %pepin --print-every 1 %s 2>&1 | %OutputCheck %s
+c CHECK-L: after 1 clauses
+c CHECK-L: after 2 clauses
+c CHECK-L: Weight no. solutions:
+p dnf 10
+1 2 0
+-3 4 0

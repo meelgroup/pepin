@@ -1,0 +1,4 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: we expected a number
+p dnf 5
+q 1 0

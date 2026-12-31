@@ -1,0 +1,4 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: header must be 'p dnf VARS', got 'p xyz'
+p xyz 5
+1 0

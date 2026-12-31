@@ -1,0 +1,5 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: is not in [0,1]
+p dnf 5
+w 1 1/0
+1 0

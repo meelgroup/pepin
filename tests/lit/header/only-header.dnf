@@ -1,0 +1,4 @@
+c RUN: %pepin -s 1 %s 2>&1 | %OutputCheck %s
+c CHECK: header says num vars:  +5
+c CHECK-L: Weight no. solutions: 0
+p dnf 5

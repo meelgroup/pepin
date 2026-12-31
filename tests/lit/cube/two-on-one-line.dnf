@@ -1,0 +1,4 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: we expected an end of line
+p dnf 5
+1 2 0 -3 0

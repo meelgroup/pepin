@@ -1,0 +1,62 @@
+[build-system]
+requires = ["scikit-build-core>=0.10"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "pypepin"
+version = "2.0.0"
+description = "Bindings to Pepin, a streaming approximate DNF counter with an (epsilon, delta) guarantee"
+keywords = ["dnf", "model counting", "approximate counting", "streaming", "union of sets"]
+license = "MIT"
+license-files = ["LICENSE.txt"]
+maintainers = [{name = "Mate Soos"}]
+authors = [{name = "Mate Soos"}]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+requires-python = ">=3.9"
+readme = "python/README.md"
+
+[project.urls]
+Homepage = "https://github.com/meelgroup/pepin"
+Paper = "https://arxiv.org/abs/2407.19946"
+
+[tool.scikit-build]
+minimum-version = "0.10"
+cmake.version = ">=3.20"
+cmake.build-type = "Release"
+cmake.args = [
+    "-DBUILD_PYTHON_EXTENSION=ON",
+    "-DENABLE_TESTING=OFF",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DNOZLIB=ON",
+]
+wheel.packages = []
+build.targets = ["pypepin"]
+install.components = ["python"]
+sdist.exclude = [".claude", ".mcp.json", ".github", ".idea", ".vscode", ".bash*", ".zsh*", ".profile", ".zprofile",
+                 ".gitconfig", ".ripgreprc", "html", "proofs", "*.pdf", "/build*/", "tests/lit", "tests/OutputCheck"]
+
+[tool.cibuildwheel]
+build = "cp39-* cp310-* cp311-* cp312-* cp313-* cp314-*"
+skip = "*-musllinux*"
+build-frontend = "build"
+test-requires = "pytest"
+test-command = "pytest {project}/python/tests -q -p no:cacheprovider"
+
+[tool.cibuildwheel.linux]
+before-all = "sh {project}/python/build_gmp.sh /usr/local --enable-shared --disable-static && ldconfig"
+repair-wheel-command = "auditwheel repair -w {dest_dir} {wheel}"
+
+[tool.cibuildwheel.macos]
+before-all = "MACOSX_DEPLOYMENT_TARGET=11.0 sh {project}/python/build_gmp.sh $HOME/gmp --enable-shared --disable-static"
+environment = { CMAKE_PREFIX_PATH = "$HOME/gmp", MACOSX_DEPLOYMENT_TARGET = "11.0" }
+repair-wheel-command = "DYLD_LIBRARY_PATH=$HOME/gmp/lib delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}"

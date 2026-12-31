@@ -8,3 +8,4 @@ html/*.wasm
 CLAUDE.md
 html/js/
 html/node_modules/
+.lit_test_times.txt

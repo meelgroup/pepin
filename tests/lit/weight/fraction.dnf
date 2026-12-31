@@ -1,0 +1,7 @@
+c RUN: %pepin -s 1 --verb 2 %s 2>&1 | %OutputCheck %s
+c CHECK-L: var 1 dividend:2 divisor:3
+c CHECK-L: var 2 dividend:3 divisor:4
+p dnf 5
+w 1 2/3
+w 2 3/4
+1 2 0

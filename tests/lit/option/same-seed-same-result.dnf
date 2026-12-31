@@ -1,0 +1,6 @@
+c RUN: %pepin -s 3 %s | grep 'Weight no' > %t.a
+c RUN: %pepin -s 3 %s | grep 'Weight no' > %t.b
+c RUN: diff %t.a %t.b
+p dnf 10
+1 2 0
+-3 4 0

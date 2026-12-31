@@ -1,0 +1,6 @@
+c RUN: %pepin -e 5 %s 2>&1 | %OutputCheck %s
+c CHECK-L: using epsilon: 5
+c CHECK-L: Weight no. solutions:
+p dnf 10
+1 2 0
+-3 4 0

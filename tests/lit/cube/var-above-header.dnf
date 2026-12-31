@@ -1,0 +1,4 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR! Variable requested is larger than the header told us
+p dnf 5
+6 0

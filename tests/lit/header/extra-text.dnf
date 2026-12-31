@@ -1,0 +1,4 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: unexpected text after the header
+p dnf 5 3 7
+1 0

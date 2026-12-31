@@ -1,0 +1,2 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: no 'p dnf VARS' header found

@@ -1,0 +1,5 @@
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR! A cube must end with 0 on its own line
+p dnf 5
+1 2
+3 0
