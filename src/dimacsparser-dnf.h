@@ -247,7 +247,10 @@ bool DimacsParser<C, S>::parse_header(C& in)
     in.skipWhitespace();
     std::string str;
     in.parseString(str);
-    if (str != "dnf") {
+    if (str == "cnf") {
+        cout << "c WARNING: header should be 'p dnf VARS', got 'p cnf' on line " << lineNum+1
+            << ". Reading the file as a DNF." << endl;
+    } else if (str != "dnf") {
         cout << "ERROR: header must be 'p dnf VARS', got 'p " << str << "' on line " << lineNum+1 << endl;
         exit(-1);
     }

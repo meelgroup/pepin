@@ -53,7 +53,8 @@ samples are stored). The input may be gzipped.
 
 ### Input format
 - The header `p dnf VARS` comes first. A cube count after `VARS`, as in the old
-  format, is ignored.
+  format, is ignored. `p cnf` gives a warning, and the file is still read as a
+  DNF.
 - Each cube is one line of nonzero literals ending in `0`. A negative number is
   a negated variable.
 - `c` lines are comments.

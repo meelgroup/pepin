@@ -102,6 +102,7 @@ for t in range(12):
 cubes = [[1, 2, 3], [1, -5]]
 exact = prob(cubes, {})
 check_close("old header with a clause count", args(write("old.dnf", dnf(20, cubes, header="p dnf 20 2"))), exact)
+check_close("'p cnf' header is only a warning", args(write("cnf.dnf", dnf(20, cubes, header="p cnf 20 2"))), exact)
 check_close("wrong clause count is ignored", args(write("old2.dnf", dnf(20, cubes, header="p dnf 20 77"))), exact)
 check_close("comments", args(write("c.dnf", "c hello\np dnf 20\nc x\n1 2 3 0\nc y\n1 -5 0\n")), exact)
 check_close("stdin", args("/dev/stdin"), exact, stdin=dnf(20, cubes))
@@ -151,6 +152,7 @@ errors = {
     "weight before the header": "w 1 1/3\np dnf 5\n1 0\n",
     "unknown header": "p xyz 5\n1 0\n",
     "header twice": "p dnf 5\np dnf 5\n1 0\n",
+    "header twice, 'p cnf' first": "p cnf 5\np dnf 5\n1 0\n",
     "no header": "c only a comment\n",
     "clause split over two lines": "p dnf 5\n1 2\n3 0\n",
 }
