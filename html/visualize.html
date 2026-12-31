@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="How Pepin estimates the size of a union of boxes by sampling">
+    <meta name="author" content="Mate Soos">
+    <title>How Pepin works</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="js/visualize.js"></script>
+</head>
+<body>
+<main class="wide">
+    <header>
+        <h1>How Pepin works: the area of overlapping boxes, by sampling</h1>
+        <a class="button" href="index.html">Run Pepin on a formula</a>
+    </header>
+    <p>How many points do these boxes cover together? Adding up their areas counts overlaps twice.
+        Pepin instead keeps a small bucket of random points, and sees each box only once.</p>
+
+    <div class="row">
+        <button id="play" class="primary">Play</button>
+        <button id="step">Step</button>
+        <button id="restart">Restart with new randomness</button>
+        <label>Speed
+            <select id="speed">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="5">5×</option>
+            </select>
+        </label>
+    </div>
+
+    <p id="caption"></p>
+
+    <div class="stage">
+        <div>
+            <canvas id="universe" role="img" aria-label="Square universe with boxes and sampled points"></canvas>
+            <ul class="legend">
+                <li><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="var(--dot)"/></svg>in the bucket</li>
+                <li><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="var(--fresh)"/></svg>new, from this box</li>
+                <li><svg viewBox="0 0 12 12"><path d="M2 2 10 10M10 2 2 10" stroke="var(--ink)" stroke-width="2"/></svg>being dropped</li>
+            </ul>
+            <p id="hover" class="note" data-hint="Drag to draw your own box. Hover to see which box decides a point.">Drag to draw your own box. Hover to see which box decides a point.</p>
+            <div class="row">
+                <button id="random-box">Add random box</button>
+                <button id="clear">Remove all boxes</button>
+                <button id="default-boxes">Original boxes</button>
+            </div>
+        </div>
+        <div class="side">
+            <ol id="steps">
+                <li data-step="arrive">A box arrives</li>
+                <li data-step="forget">Forget the dots inside it</li>
+                <li data-step="shrink">Box too big? Halve p</li>
+                <li data-step="scatter">Sample the box afresh</li>
+                <li data-step="overflow">Bucket full? Halve p</li>
+                <li data-step="done">Update the estimate</li>
+            </ol>
+            <dl>
+                <dt>Boxes seen</dt><dd id="box-count"></dd>
+                <dt>Sampling probability p</dt><dd id="prob"></dd>
+                <dt>Dots in bucket</dt><dd id="bucket-count"></dd>
+            </dl>
+            <div class="meter"><div id="bucket-fill"></div></div>
+            <div class="meter-label">limit</div>
+            <p id="settled-label"></p>
+            <dl>
+                <dt>Estimate = dots / p</dt><dd id="estimate" class="big"></dd>
+                <dt>Exact area</dt><dd id="exact"></dd>
+                <dt>Error</dt><dd id="error"></dd>
+                <dt>Just adding up the areas</dt><dd id="summed"></dd>
+            </dl>
+            <div class="row">
+                <label for="thresh">Bucket limit: <span id="thresh-value"></span></label>
+                <input id="thresh" type="range" min="10" max="400" step="10" value="20">
+            </div>
+            <h2>Samples in the bucket</h2>
+            <div id="bucket-box" tabindex="0" role="region" aria-label="Samples in the bucket">
+                <p id="bucket-empty" class="note">The bucket is empty.</p>
+                <ul id="bucket-list"></ul>
+            </div>
+            <p class="note small">Newest first. Each is a point (x, y); hover one to find its dot.
+                These and p are all Pepin remembers.</p>
+        </div>
+    </div>
+</main>
+</body>
+</html>
