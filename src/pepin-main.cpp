@@ -146,7 +146,7 @@ int main(int argc, char** argv)
         program.parse_args(argc, argv);
         if (program.is_used("--help")) {
             cout
-            << "DNF probabilistic aproximate counter." << endl << endl
+            << "DNF probabilistic approximate counter." << endl << endl
             << "pepin inputfile" << endl;
             cout << program << endl;
             std::exit(0);
@@ -192,11 +192,11 @@ int main(int argc, char** argv)
     try {
         files = program.get<std::vector<std::string>>("files");
         if (files.size() != 1) {
-            cout << "ERROR: you must pass at exactly file: an INPUT file" << endl;
+            cout << "ERROR: give exactly one input file" << endl;
             exit(-1);
         }
     } catch (std::logic_error& e) {
-        cout << "ERROR: you must give an input file" << endl;
+        cout << "ERROR: give exactly one input file" << endl;
         exit(-1);
     }
     readInAFile(files[0]);

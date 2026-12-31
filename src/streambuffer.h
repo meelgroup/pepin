@@ -101,14 +101,21 @@ public:
         return (pos >= size) ? EOF : buf[pos];
     }
     void operator ++ () {
+        if (pos < size && buf[pos] == '\n') line++;
         pos++;
         assureLookahead();
+    }
+    size_t line = 0;
+    [[noreturn]] void tab_error() {
+        std::cout << "ERROR: tab character on line " << line+1 << ", use spaces" << std::endl;
+        exit(-1);
     }
 
     void skipWhitespace()
     {
         char c = value();
-        while (c == '\t' || c == '\r' || c == ' ') {
+        if (c == '\t') tab_error();
+        while (c == '\r' || c == ' ') {
             advance();
             c = value();
         }
@@ -165,6 +172,27 @@ public:
             exit(-1);
         }
         dividend = head;
+        if (value() == '.') {
+            advance();
+            divisor = 1;
+            const bool above_one = dividend > 1;
+            while (value() >= '0' && value() <= '9') {
+                if (divisor >= 1000000000U || above_one) {
+                    std::cerr << "ERROR: decimal weight must be in [0,1] with at most 9 digits, line "
+                        << lineNum+1 << std::endl;
+                    exit(-1);
+                }
+                dividend = dividend*10 + (value() - '0');
+                divisor *= 10;
+                advance();
+            }
+            return true;
+        }
+        if (head <= 1 && (value() == ' ' || value() == '\t' || value() == '\r'
+                          || value() == '\n' || value() == EOF)) {
+            divisor = 1;
+            return true;
+        }
         if (value() == '/') {
             advance();
             int64_t tail;
@@ -182,7 +210,8 @@ public:
             }
             divisor = tail;
         } else {
-            std::cerr << "ERROR: Only dividend was provided!" << std::endl;
+            std::cerr << "ERROR: weight must be a fraction like 1/3 or a decimal like 0.3, line "
+                << lineNum+1 << std::endl;
             exit(-1);
         }
         return true;
@@ -209,21 +238,20 @@ public:
         if (c < '0' || c > '9') {
             std::cerr
             << "PARSE ERROR! Unexpected char (dec: '" << c << ")"
-            << " At line " << lineNum
+            << " At line " << lineNum+1
             << " we expected a number"
             << std::endl;
             return false;
         }
 
         while (c >= '0' && c <= '9') {
-            T val2 = val*10 + (c - '0');
-            if (val2 < val) {
-                std::cerr << "PARSE ERROR! At line " << lineNum
-                << " the variable number is to high"
+            if (val > (std::numeric_limits<T>::max() - (c - '0')) / 10) {
+                std::cerr << "PARSE ERROR! At line " << lineNum+1
+                << " the number is too large"
                 << std::endl;
                 return false;
             }
-            val = val2;
+            val = val*10 + (c - '0');
             advance();
             c = value();
         }
@@ -235,7 +263,7 @@ public:
     {
         str.clear();
         skipWhitespace();
-        while (value() != ' ' && value() != '\n' && value() != EOF) {
+        while (value() != ' ' && value() != '\t' && value() != '\r' && value() != '\n' && value() != EOF) {
             str.push_back(value());
             advance();
         }

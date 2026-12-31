@@ -80,6 +80,7 @@ class DimacsParser
 
         //Reduce temp overhead
         vector<Lit> lits;
+        vector<bool> weight_given;
 
         size_t norm_clauses_added = 0;
 };
@@ -142,7 +143,7 @@ bool DimacsParser<C, S>::readClause(C& in)
         if (!header_found) {
             std::cout
             << "ERROR! "
-            << "DIMACS header ('p cnf vars cls') never found!" << endl;
+            << "DIMACS header ('p dnf VARS') never found!" << endl;
             return false;
         }
 
@@ -158,10 +159,11 @@ bool DimacsParser<C, S>::readClause(C& in)
         }
 
         lits.push_back( (parsed_lit > 0) ? Lit(var, false) : Lit(var, true) );
+        if (*in == '\t') in.tab_error();
         if (*in != ' ') {
             std::cout
             << "ERROR! "
-            << "After last element on the line must be 0" << endl
+            << "A cube must end with 0 on its own line" << endl
             << "--> At line " << lineNum+1
             << please_read_dimacs
             << endl
@@ -211,16 +213,28 @@ bool DimacsParser<C, S>::parseWeight(C& in)
                 exit(-1);
             }
             uint32_t var = std::abs(slit)-1;
+            if (weight_given.size() <= var) weight_given.resize(var+1, false);
+            if (weight_given[var]) {
+                cout << "ERROR: weight of var " << var+1 << " given twice, line " << lineNum+1 << endl;
+                exit(-1);
+            }
+            weight_given[var] = true;
             // the weight of -x is the probability of x being false
             if (slit < 0) dividend = divisor - dividend;
+            in.skipWhitespace();
+            if (*in == '0') {++in; in.skipWhitespace();}
+            if (*in != '\n' && *in != EOF) {
+                cout << "ERROR: unexpected text after the weight, line " << lineNum+1 << endl;
+                exit(-1);
+            }
             solver->set_var_weight(var, dividend, divisor);
             return true;
         } else {
-            cout << "ERROR: weight is incorrect on line " << lineNum << endl;
+            cout << "ERROR: weight is incorrect on line " << lineNum+1 << endl;
             exit(-1);
         }
     } else {
-        cout << "ERROR: weight is not given on line " << lineNum << endl;
+        cout << "ERROR: weight is not given on line " << lineNum+1 << endl;
         exit(-1);
     }
     return true;
@@ -233,45 +247,34 @@ bool DimacsParser<C, S>::parse_header(C& in)
     in.skipWhitespace();
     std::string str;
     in.parseString(str);
-    if (str == "cnf") {
-        cout << "c WARNING: header says it's a CNF not a DNF!" << endl;
-        //exit(-1);
+    if (str != "dnf") {
+        cout << "ERROR: header must be 'p dnf VARS', got 'p " << str << "' on line " << lineNum+1 << endl;
+        exit(-1);
     }
-    if (str == "dnf" || str == "cnf") {
-        if (header_found) {
-            std::cout << "ERROR: CNF header ('p dnf vars cls') found twice in file! Exiting." << endl;
-            exit(-1);
-        }
-        header_found = true;
+    if (header_found) {
+        cout << "ERROR: header ('p dnf VARS') found twice, line " << lineNum+1 << endl;
+        exit(-1);
+    }
+    header_found = true;
 
-        if (!in.parseInt(num_header_vars, lineNum)) return false;
-        in.skipWhitespace();
-        // a clause count after the vars, from the old format, is ignored: clauses are streamed
-        int ignored_cls;
-        if (*in != '\n' && *in != EOF && !in.parseInt(ignored_cls, lineNum)) return false;
-        if (verbosity) {
-            cout << "c [dnfs] header says num vars:   " << std::setw(12) << num_header_vars << endl;
-        }
-        if (num_header_vars < 0) {
-            std::cout << "ERROR: Number of variables in header cannot be less than 0" << endl;
-            return false;
-        }
-        solver->new_vars(num_header_vars);
-    } else {
-        std::cout
-        << "PARSE ERROR! Unexpected char (hex: " << std::hex
-        << std::setw(2)
-        << std::setfill('0')
-        << "0x" << *in
-        << std::setfill(' ')
-        << std::dec
-        << ")"
-        << " At line " << lineNum+1
-        << "' in the header"
-        << please_read_dimacs
-        << endl;
+    if (!in.parseInt(num_header_vars, lineNum)) return false;
+    in.skipWhitespace();
+    // a clause count after the vars, from the old format, is ignored: clauses are streamed
+    int ignored_cls;
+    if (*in != '\n' && *in != EOF && !in.parseInt(ignored_cls, lineNum)) return false;
+    in.skipWhitespace();
+    if (*in != '\n' && *in != EOF) {
+        cout << "ERROR: unexpected text after the header 'p dnf VARS', line " << lineNum+1 << endl;
+        exit(-1);
+    }
+    if (verbosity) {
+        cout << "c [dnfs] header says num vars:   " << std::setw(12) << num_header_vars << endl;
+    }
+    if (num_header_vars < 0) {
+        std::cout << "ERROR: Number of variables in header cannot be less than 0" << endl;
         return false;
     }
+    solver->new_vars(num_header_vars);
 
     return true;
 }
@@ -361,7 +364,7 @@ bool DimacsParser<C, S>::parse_DIMACS(
         return false;
     }
     if (!header_found) {
-        cout << "ERROR: no 'p dnf vars cls' header found" << endl;
+        cout << "ERROR: no 'p dnf VARS' header found" << endl;
         return false;
     }
 
