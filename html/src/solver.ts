@@ -23,7 +23,7 @@ function run(): void {
         output.textContent = 'Error: Please enter input content';
         return;
     }
-    const repr = document.querySelector<HTMLInputElement>('input[name="repr"]:checked')?.value ?? '0';
+    const repr = document.querySelector<HTMLInputElement>('input[name="repr"]:checked')?.value ?? 'auto';
 
     output.textContent = '';
     status.textContent = 'Running…';

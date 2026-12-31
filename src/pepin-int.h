@@ -355,6 +355,10 @@ private:
     const uint32_t verbosity;
 };
 
+// nvars must be a multiple of 4 and nonzero, see DenseElems
+inline uint32_t pad_nvars(uint32_t n) { return n == 0 ? 4 : (n + 3) / 4 * 4; }
+uint64_t calc_thresh(uint32_t n_cls, double epsilon, double delta);
+
 // Base class for runtime polymorphism
 struct PepinIntBase {
     virtual ~PepinIntBase() {}
@@ -377,9 +381,7 @@ public:
 
     uint32_t new_vars(uint32_t n) override {
         release_assert(nvars == 0);
-        // n == 0 still needs fake vars: the bucket cannot be 0 wide
-        if (n == 0) num_fake_vars = 4;
-        if ((n%4) != 0) num_fake_vars = 4-(n%4);
+        num_fake_vars = pad_nvars(n) - n;
         n += num_fake_vars;
         print_verb(2, "fake num vars: " << num_fake_vars);
 

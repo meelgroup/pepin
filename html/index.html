@@ -29,10 +29,11 @@
 
     <fieldset>
         <legend>Sample representation</legend>
-        <label><input type="radio" name="repr" value="0" checked> <strong>Dense</strong>: best for small or
-            moderate <code>nvars</code> (≤ ~15k). Fastest per-sample access.</label>
-        <label><input type="radio" name="repr" value="1"> <strong>Hash</strong>: best when <code>nvars</code> is
-            large or clauses are short. Per-sample memory is bounded by clause length, not <code>nvars</code>.</label>
+        <div class="row">
+            <label><input type="radio" name="repr" value="auto" checked> Automatic</label>
+            <label><input type="radio" name="repr" value="0"> Dense</label>
+            <label><input type="radio" name="repr" value="1"> Hash</label>
+        </div>
     </fieldset>
 
     <div class="row">

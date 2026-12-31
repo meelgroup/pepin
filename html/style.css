@@ -68,7 +68,8 @@ textarea, #output {
 textarea { height: 200px; resize: vertical; }
 #output { min-height: 100px; max-height: 400px; overflow: auto; white-space: pre-wrap; }
 fieldset { border: 0; margin: 16px 0; padding: 0; }
-fieldset label { display: block; font-weight: 400; margin-top: 6px; }
+fieldset label { font-weight: 400; }
+fieldset .row { gap: 8px 20px; margin: 6px 0; }
 #status, .note { color: var(--muted); }
 
 .stage { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; margin-top: 16px; }

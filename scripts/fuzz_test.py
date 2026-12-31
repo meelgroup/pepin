@@ -486,16 +486,18 @@ def test_one(opts, seed, keep=False):
                 fail(f"pepin crashed/failed rc={p['rc']}", cmd=p["cmd"], out=p["out"][-3000:])
 
     # same seed on a cosmetically different file (gz toggled, weight lines
-    # reordered, comments): must be bit-identical
+    # reordered, comments): must be bit-identical. So must auto and the mode it picks
     if not r["fails"] and not r["oom"] and not r["timeouts"]:
-        repr_ = rng.randint(0, 1)
-        base = r["runs"][repr_]
+        repr_ = rng.choice([0, 1, "auto", "auto"])
         path2 = unique_file(f"fuzz_s{seed}_alt", ".dnf" if gz else ".dnf.gz")
         w2 = list(weights.items())
         rng.shuffle(w2)
         write_dnf(path2, nvars, terms, dict(w2), random.Random(seed + 1), not gz, None)
         q = run_pepin(opts, path2, repr_, eps, delta, pseed)
         r["alt_diff_tested"] = True
+        base = r["runs"][int(q["stats"].get("repr") == "hash") if repr_ == "auto" else repr_]
+        if repr_ == "auto" and "repr" in q["stats"]:
+            r["auto_" + q["stats"]["repr"]] = True
         if q["timeout"]:
             r["timeouts"] += 1
             os.unlink(path2)
@@ -622,7 +624,7 @@ class Summary:
             self.failed.append(r)
         if r.get("invalid"):
             self.tags["invalid:" + r["invalid"]] += 1
-        for t in ("weighted", "gz", "oom", "alt_diff_tested"):
+        for t in ("weighted", "gz", "oom", "alt_diff_tested", "auto_dense", "auto_hash"):
             if r.get(t):
                 self.tags[t] += 1
         if r.get("nvars") is not None and r["nvars"] % 4:
