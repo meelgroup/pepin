@@ -51,10 +51,17 @@ jobs:
           awk '/Low-precision approx num points:/ {n=$NF} END {exit !(n > 278528 && n < 376832)}' out.txt
         done
 
+    - name: Build and test the web pages
+      working-directory: html
+      run: |
+        npm ci
+        npm test
+
     - name: Assemble site
       run: |
         mkdir _site
-        cp html/index.html build-wasm/pepin.js build-wasm/pepin.wasm _site/
+        cp -r html/index.html html/visualize.html html/style.css html/js _site/
+        cp build-wasm/pepin.js build-wasm/pepin.wasm _site/
 
     - uses: actions/upload-pages-artifact@v5
       with:

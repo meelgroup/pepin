@@ -33,7 +33,8 @@ formula**:
 - The guarantee is proven in Lean 4, see [proofs/](proofs/).
 
 ## Building
-You can try out Pepin [from your browser](https://meelgroup.github.io/pepin/).
+You can try out Pepin [from your browser](https://meelgroup.github.io/pepin/), or
+watch [a visualization of how it works](https://meelgroup.github.io/pepin/visualize.html).
 
 We suggest downloading a [released
 binary](https://github.com/meelgroup/pepin/releases). You can also use it via
