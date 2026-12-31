@@ -59,6 +59,12 @@ target_link_libraries(pepin-bin
 )
 target_link_libraries(pepin-test-bin pepin
 )
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+    find_package(Threads REQUIRED)
+    add_executable(pepin-api-fuzz api-fuzz.cpp)
+    target_link_libraries(pepin-api-fuzz pepin Threads::Threads)
+    set_target_properties(pepin-api-fuzz PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
+endif()
 
 set_target_properties(pepin PROPERTIES
     PUBLIC_HEADER "${pepin_public_headers}"

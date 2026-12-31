@@ -77,7 +77,6 @@ class DimacsParser
         //check header strictly
         bool header_found = false;
         int num_header_vars = 0;
-        int num_header_cls = -1; // optional, only a hint
 
         //Reduce temp overhead
         vector<Lit> lits;
@@ -247,17 +246,16 @@ bool DimacsParser<C, S>::parse_header(C& in)
 
         if (!in.parseInt(num_header_vars, lineNum)) return false;
         in.skipWhitespace();
-        if (*in != '\n' && *in != EOF && !in.parseInt(num_header_cls, lineNum)) return false;
+        // a clause count after the vars, from the old format, is ignored: clauses are streamed
+        int ignored_cls;
+        if (*in != '\n' && *in != EOF && !in.parseInt(ignored_cls, lineNum)) return false;
         if (verbosity) {
             cout << "c [dnfs] header says num vars:   " << std::setw(12) << num_header_vars << endl;
-            if (num_header_cls >= 0)
-                cout << "c [dnfs] header says num clauses:" <<  std::setw(12) << num_header_cls << endl;
         }
         if (num_header_vars < 0) {
             std::cout << "ERROR: Number of variables in header cannot be less than 0" << endl;
             return false;
         }
-        if (num_header_cls >= 0) solver->set_n_cls(num_header_cls);
         solver->new_vars(num_header_vars);
     } else {
         std::cout
@@ -365,10 +363,6 @@ bool DimacsParser<C, S>::parse_DIMACS(
     if (!header_found) {
         cout << "ERROR: no 'p dnf vars cls' header found" << endl;
         return false;
-    }
-    if (num_header_cls >= 0 && (int64_t)norm_clauses_added != num_header_cls) {
-        cout << "c WARNING: header declared " << num_header_cls << " clauses but "
-            << norm_clauses_added << " were found" << endl;
     }
 
     if (verbosity) {

@@ -171,11 +171,6 @@ void Bucket<T>::print_contents() const {
 }
 
 template<typename StorageType>
-void PepinInt<StorageType>::set_n_cls(uint32_t n_cls) {
-    n_cls_declared = n_cls;
-}
-
-template<typename StorageType>
 PepinInt<StorageType>::PepinInt(const double _epsilon, const double _delta,
                      const uint32_t seed, const uint32_t _verbosity) :
     bucket(all_default_weights, _verbosity)
@@ -313,12 +308,9 @@ void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
             sampl_prob_expbit = target;
             break;
         }
-        const uint64_t cur = num_cl_added + 1;
-        const double pct = n_cls_declared ? 100.0*(double)cur/(double)n_cls_declared : 0.0;
         print_verb(1, "Removing half ... bucket size now: " << bucket.get_size()
-            << "  cl: " << cur << "/" << n_cls_declared
-            << " (" << std::fixed << std::setprecision(2) << pct << "%)"
-            << "  T: " << std::setprecision(2) << cpuTime() << "s");
+            << "  cl: " << num_cl_added + 1
+            << "  T: " << std::fixed << std::setprecision(2) << cpuTime() << "s");
         bucket.remove_half(mtrand);
     }
     print_verb(2, "Sampl. prob is now: 2**-" << sampl_prob_expbit
@@ -345,12 +337,9 @@ void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
         << " nvars-expprob = " << nvars-sampl_prob_expbit
         << " bucket size: " << bucket.get_size());
         if (bucket.get_size() > 0) {
-            const uint64_t cur = num_cl_added + 1;
-            const double pct = n_cls_declared ? 100.0*(double)cur/(double)n_cls_declared : 0.0;
             print_verb(1, "Removing half ... bucket size now: " << bucket.get_size()
-                << "  cl: " << cur << "/" << n_cls_declared
-                << " (" << std::fixed << std::setprecision(2) << pct << "%)"
-                << "  T: " << std::setprecision(2) << cpuTime() << "s");
+                << "  cl: " << num_cl_added + 1
+                << "  T: " << std::fixed << std::setprecision(2) << cpuTime() << "s");
         }
         bucket.remove_half(mtrand);
     }
@@ -496,7 +485,13 @@ bool PepinInt<StorageType>::add_clause(const vector<Lit>& cl) {
     print_verb(2, "Adding clause: " << cl);
     print_verb(2, "CL num: " << num_cl_added);
     assert(bucket.nVars() == nVars());
-    for(const Lit& l: cl) assert(l.var() < nvars);
+    for(const Lit& l: cl) {
+        if (l.var() >= nvars - num_fake_vars) {
+            cout << "ERROR: clause has var " << l.var()+1
+                << " but there are only " << nvars - num_fake_vars << " vars" << endl;
+            exit(-1);
+        }
+    }
 
     // No duplicates
     cl_tmp = cl;

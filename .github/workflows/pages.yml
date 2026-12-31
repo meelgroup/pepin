@@ -42,8 +42,10 @@ jobs:
 
     - name: Test
       run: |
-        printf 'p dnf 20 2\n1 2 3 0\n1 -5 0\n' > t.dnf
-        for sparse in auto 0 1; do
+        printf 'p dnf 20\n1 2 3 0\n1 -5 0\n' > t.dnf
+        printf 'p dnf 20 2\n1 2 3 0\n1 -5 0\n' > t2.dnf
+        for sparse in auto 0 1 old-header; do
+          [ $sparse = old-header ] && { mv t2.dnf t.dnf; sparse=auto; }
           node build-wasm/pepin.js --epsilon 0.15 --delta 0.1 --sparse $sparse /dev/stdin < t.dnf | tee out.txt
           # exact count is 327680
           awk '/Low-precision approx num points:/ {n=$NF} END {exit !(n > 278528 && n < 376832)}' out.txt

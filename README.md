@@ -10,7 +10,7 @@ The tool takes in a set of cubes from a DNF file, such as this, that has 20
 dimensions, and 2 cubes:
 ```plain
 $ cat myfile.dnf
-p dnf 20 2
+p dnf 20
 1 2 3 0
 1 -5 0
 ```
@@ -26,8 +26,8 @@ formula**:
   another program as it is generated.
 - The estimate is available after any number of clauses, with the same (ε, δ)
   guarantee: `--print-every N` prints it every `N` clauses, and the library can
-  be asked at any point. The clause count in the `p dnf VARS CLS` header is
-  optional and only a hint. Weights must be declared before the first clause.
+  be asked at any point. The header is `p dnf VARS`; a clause count after it,
+  as in the old format, is ignored. Weights must be declared before the first clause.
 - Every incoming clause is checked against the in-memory sample bucket, at most
   `max(12·ln(8/δ)/ε², 6·ln(2(i+1)(i+2)/δ))` samples at clause `i`.
 - The guarantee is proven in Lean 4, see [proofs/](proofs/).
@@ -80,7 +80,7 @@ stream. Hence, the weights need to be declared at the top of the DNF file. Here
 is an example:
 ```plain
 $ cat myfile-weighted.dnf
-p dnf 20 2
+p dnf 20
 w 1 2/3
 w 2 3/4
 1 2 3 0
@@ -103,7 +103,6 @@ using namespace PepinNS;
 int main() {
   Pepin pepin;
   pepin.new_vars(20);
-  pepin.set_n_cls(2);
 
   typedef std::vector<Lit> CL;
   pepin.add_clause(CL{itol(1), itol(2), itol(3)});

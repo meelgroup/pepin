@@ -57,8 +57,11 @@ def unique_file(prefix, suffix=".dnf", max_num_files=100000):
     sys.exit(-1)
 
 
+# set in the environment, so that pool workers started by forkserver see them too
 def limit_mem():
-    lim = MEM_LIMIT_MB * 1024 * 1024
+    if "ASAN_OPTIONS" in os.environ:  # ASan reserves terabytes of address space
+        return
+    lim = int(os.environ.get("FUZZ_MEM_MB", MEM_LIMIT_MB)) * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
 
 
@@ -426,6 +429,50 @@ def run_pepin(opts, path, repr_, eps, delta, seed, extra=()):
     return dict(cmd=" ".join(cmd), rc=rc, timeout=to, out=out, res=res, stats=stats)
 
 
+API_INVALID = ["bigweight", "zerodiv", "weightvar", "badvar", "lateweight", "newvars2", "badeps"]
+
+
+def write_api_script(path, rng, nvars, terms, weights, hdr, invalid):
+    """Library calls equivalent to the file, in a random valid order. Returns the
+    clause counts after which a query is made."""
+    ws = [f"w {v - 1} {num} {den}" for v, (num, den) in weights.items()]
+    if invalid == "bigweight":
+        ws.append(f"w {rng.randint(0, max(0, nvars - 1))} 5 3")
+    elif invalid == "zerodiv":
+        ws.append(f"w {rng.randint(0, max(0, nvars - 1))} 1 0")
+    elif invalid == "weightvar":
+        ws.append(f"w {nvars + rng.randint(0, 9)} 1 3")
+    head = [f"v {nvars}"] + ws if rng.random() < 0.8 else ws + [f"v {nvars}"]
+    if invalid == "newvars2":
+        head.append(f"v {rng.randint(0, nvars + 3)}")
+    cls = [f"c {' '.join(map(str, t))} 0" for t in terms]
+    if invalid == "badvar":
+        cls.insert(rng.randint(0, len(cls)), f"c {rng.choice([1, -1]) * (nvars + rng.randint(1, 10))} 0")
+    if invalid == "lateweight":
+        cls.insert(rng.randint(1, len(cls)), f"w {rng.randint(0, max(0, nvars - 1))} 1 3")
+    qs = sorted(set(rng.sample(range(len(cls) + 1), min(len(cls) + 1, rng.randint(0, 5)))))
+    lines = head[:]
+    if 0 in qs:
+        lines.append("q")
+    for i, c in enumerate(cls):
+        lines.append(c)
+        if i + 1 in qs:
+            lines.append("q")
+        if rng.random() < 0.002:
+            lines.append("s")
+    lines.append("q")
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return [q for q in qs] + [len(cls)]
+
+
+def run_api(opts, script, repr_, eps, delta, seed, copies, verb=0):
+    cmd = [opts.api, str(eps), str(delta), str(seed), str(repr_), str(verb), str(copies), script]
+    rc, out, to = run(cmd, opts.timeout * 2)
+    qs = [Fraction(m.group(1)) for m in re.finditer(r"^q \d+ (\S+) ", out, re.M)]
+    return dict(cmd=" ".join(cmd), rc=rc, timeout=to, out=out, qs=qs)
+
+
 # ---------------------------------------------------------------- one test
 
 def make_test(seed):
@@ -442,7 +489,7 @@ def make_test(seed):
         invalid = rng.choice(["bigweight", "zerodiv", "weightvar", "badvar", "lateweight"])
         if invalid == "lateweight" and not terms:
             invalid = "bigweight"
-    # the clause count in the header is only a hint, it may be missing or wrong
+    # a clause count in the header, from the old format, is ignored: it may be missing or wrong
     r = rng.random()
     hdr = len(terms) if r < 0.7 else None if r < 0.8 else \
         len(terms) + rng.randint(1, 1000) if r < 0.9 else rng.randint(0, len(terms))
@@ -468,6 +515,22 @@ def test_one(opts, seed, keep=False):
         if p["timeout"] or p["rc"] is None or p["rc"] < 0 or p["rc"] == 0 or "ERROR" not in p["out"]:
             fail(f"invalid input ({invalid}) not rejected cleanly: rc={p['rc']}",
                  cmd=p["cmd"], out=p["out"][-2000:])
+        if opts.api:
+            inv = rng.choice(API_INVALID)
+            if inv == "lateweight" and not terms:
+                inv = "badeps"
+            script = unique_file(f"fuzz_s{seed}_api", ".txt")
+            write_api_script(script, rng, nvars, terms, weights, hdr, inv)
+            e, d = eps, delta
+            if inv == "badeps":
+                e, d = rng.choice([(0, delta), (-1, delta), (eps, 0), (eps, 1), (eps, 2)])
+            a = run_api(opts, script, rng.choice(["auto", 0, 1]), e, d, rng.randint(1, 10**6), 1)
+            r["api_invalid"] = inv
+            if a["timeout"] or a["rc"] is None or a["rc"] <= 0 or "ERROR" not in a["out"]:
+                fail(f"invalid API use ({inv}) not rejected cleanly: rc={a['rc']}",
+                     cmd=a["cmd"], out=a["out"][-2000:])
+            else:
+                os.unlink(script)
         return finish(r, keep)
 
     pseed = rng.randint(1, 10**6)
@@ -531,6 +594,33 @@ def test_one(opts, seed, keep=False):
                 est = float(m.group(1))
                 within = abs(est - float(ref)) <= eps * float(ref) * (1 + 1e-3) + 1e-300
                 r["prefix_acc"] = dict(within=within, ratio=est / float(ref) if ref else None)
+
+    # the library, called directly in a random valid order, from several threads at once,
+    # querying at random points: same results as the command line
+    if opts.api and not r["fails"] and not r["oom"] and not r["timeouts"] and rng.random() < 0.5:
+        repr_ = rng.choice([0, 1, "auto"])
+        script = unique_file(f"fuzz_s{seed}_api", ".txt")
+        at = write_api_script(script, rng, nvars, terms, weights, hdr, None)
+        a = run_api(opts, script, repr_, eps, delta, pseed, rng.choice([1, 1, 2, 4]),
+                    rng.choice([0] * 8 + [1, 2]))
+        want = [r["runs"][0]["res"], r["runs"][1]["res"]] if repr_ == "auto" else [r["runs"][repr_]["res"]]
+        if a["timeout"]:
+            r["timeouts"] += 1
+            os.unlink(script)
+        elif a["rc"] != 0 or len(a["qs"]) != len(at):
+            fail(f"API run failed rc={a['rc']}", cmd=a["cmd"], out=a["out"][-3000:])
+        elif a["qs"][-1] not in want:
+            fail("API gives a different result than the command line",
+                 a=f"{a['cmd']} -> {a['qs'][-1]}", b=f"{r['runs'][0]['cmd']} -> {want}")
+        else:
+            os.unlink(script)
+            r["api_tested"] = True
+            if nvars <= 12:
+                r["api_acc"] = []
+                for T, est in list(zip(at, a["qs"]))[:-1]:
+                    ref = exact_brute(nvars, terms[:T], weights)
+                    if ref:
+                        r["api_acc"].append((abs(est - ref) <= eps * ref * (1 + 1e-3), float(est / ref)))
 
     if not r["fails"] and not r["oom"] and not r["timeouts"]:
         ref, kind = None, None
@@ -641,6 +731,7 @@ class Summary:
         self.acc = defaultdict(list)
         self.acc_regime = defaultdict(list)
         self.acc_prefix = []
+        self.acc_api = []
         self.times = []
 
     def add(self, r):
@@ -650,9 +741,14 @@ class Summary:
             self.failed.append(r)
         if r.get("invalid"):
             self.tags["invalid:" + r["invalid"]] += 1
+        if r.get("api_invalid"):
+            self.tags["api_invalid:" + r["api_invalid"]] += 1
         if r.get("prefix_acc"):
             self.acc_prefix.append((r["prefix_acc"]["within"], r["delta"], r["prefix_acc"]["ratio"]))
-        for t in ("weighted", "gz", "oom", "alt_diff_tested", "auto_dense", "auto_hash", "prefix_tested"):
+        for w, x in r.get("api_acc", []):
+            self.acc_api.append((w, r["delta"], x))
+        for t in ("weighted", "gz", "oom", "alt_diff_tested", "auto_dense", "auto_hash", "prefix_tested",
+                  "api_tested"):
             if r.get(t):
                 self.tags[t] += 1
         if r.get("nvars") is not None and r["nvars"] % 4:
@@ -684,7 +780,7 @@ class Summary:
     def accuracy_failures(self):
         bad = []
         for key, rows in list(self.acc.items()) + list(self.acc_regime.items()) + \
-                [(("prefix", "brute"), self.acc_prefix)]:
+                [(("prefix", "brute"), self.acc_prefix), (("api mid-stream", "brute"), self.acc_api)]:
             viol = sum(1 for w, _, _ in rows if not w)
             if viol == 0:
                 continue
@@ -708,7 +804,7 @@ class Summary:
               f"{'p-value':>9} {'median|log2|':>13}")
         tab = [(k, self.acc[k]) for k in sorted(self.acc)] + \
             [(k, self.acc_regime[k]) for k in sorted(self.acc_regime)] + \
-            [(("prefix", "brute"), self.acc_prefix)]
+            [(("prefix", "brute"), self.acc_prefix), (("api mid-stream", "brute"), self.acc_api)]
         for key, rows in tab:
             viol = sum(1 for w, _, _ in rows if not w)
             exp = sum(d for _, d, _ in rows)
@@ -751,7 +847,6 @@ def find_ganak(opt):
 
 
 def main():
-    global MEM_LIMIT_MB
     ap = argparse.ArgumentParser(description="Fuzz pepin against exact/approx references")
     ap.add_argument("-j", "--jobs", type=int, default=physical_cores())
     ap.add_argument("--time", type=float, default=30,
@@ -762,6 +857,7 @@ def main():
     ap.add_argument("--replay", type=int, default=None, help="Re-run one seed, keep its file, print details")
     ap.add_argument("--pepin", default="./pepin")
     ap.add_argument("--dnfklm", default="./DNFKLM")
+    ap.add_argument("--api", default="./pepin-api-fuzz", help="Library call replayer, 'none' to disable")
     ap.add_argument("--ganak", default="", help="Path to ganak, 'none' to disable")
     ap.add_argument("--timeout", type=float, default=5, help="Per pepin run timeout")
     ap.add_argument("--ref-timeout", type=float, default=3, help="Per ganak/DNFKLM run timeout")
@@ -769,7 +865,12 @@ def main():
     ap.add_argument("--mem", type=int, default=MEM_LIMIT_MB, help="Per-process memory cap, MB")
     ap.add_argument("--json", default=None, help="Dump all results here")
     opts = ap.parse_args()
-    MEM_LIMIT_MB = opts.mem
+    os.environ["FUZZ_MEM_MB"] = str(opts.mem)
+    with open(opts.pepin, "rb") as f:
+        sanitized = b"__asan_" in f.read()
+    if sanitized:
+        os.environ["ASAN_OPTIONS"] = f"hard_rss_limit_mb={opts.mem}"
+        os.environ["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=1"
     opts.pepin = os.path.abspath(opts.pepin)
     opts.dnfklm = os.path.abspath(opts.dnfklm) if os.path.exists(opts.dnfklm) else None
     opts.ganak = find_ganak(opts.ganak)
@@ -786,7 +887,8 @@ def main():
         sys.exit(1 if r["fails"] else 0)
 
     seed = opts.seed if opts.seed is not None else random.randint(1, 10**9)
-    print(f"Start seed: {seed}  jobs: {opts.jobs}  memcap: {MEM_LIMIT_MB}MB")
+    print(f"Start seed: {seed}  jobs: {opts.jobs}  memcap: {opts.mem}MB"
+          + ("  (sanitized build)" if sanitized else ""))
     summ = Summary()
     results = []
     t0 = time.time()

@@ -33,7 +33,6 @@ using namespace PepinNS;
 int main() {
   Pepin pepin;
   pepin.new_vars(20);
-  pepin.set_n_cls(2);
 
   typedef std::vector<Lit> CL;
   pepin.add_clause(CL{itol(1), itol(2), itol(3)});

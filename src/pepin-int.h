@@ -370,7 +370,6 @@ struct PepinIntBase {
     virtual bool add_clause(const vector<Lit>& cl) = 0;
     virtual uint32_t nVars() const = 0;
     virtual void set_var_weight(const uint32_t var, const uint32_t dividend, const uint32_t divisor) = 0;
-    virtual void set_n_cls(uint32_t n_cls) = 0;
     virtual const mpf_t* get_low_prec_appx_num_points() const = 0;
     virtual const mpf_t* get_low_prec_appx_weighted_sol() const = 0;
     virtual const mpq_t* get_appx_weighted_sol() const = 0;
@@ -385,7 +384,10 @@ public:
     ~PepinInt();
 
     uint32_t new_vars(uint32_t n) override {
-        release_assert(nvars == 0);
+        if (nvars != 0) {
+            cout << "ERROR: new_vars() can only be called once" << endl;
+            exit(-1);
+        }
         num_fake_vars = pad_nvars(n) - n;
         n += num_fake_vars;
         print_verb(2, "fake num vars: " << num_fake_vars);
@@ -440,7 +442,6 @@ public:
         << " divisor:" << divisor);
     }
 
-    void set_n_cls(uint32_t n_cls) override;
     const char* get_version_info() const;
     const char* get_compilation_env() const;
 
@@ -452,7 +453,6 @@ private:
 
     uint32_t num_fake_vars = 0; // needed to be able to have nvars %4 == 0
     uint32_t nvars = 0;
-    uint32_t n_cls_declared = 0; // only a hint, for progress output
     double epsilon;
     double delta;
     uint64_t thresh = 0;
