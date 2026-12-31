@@ -1,0 +1,5 @@
+c RUN: not %pepin --sparse 7 %s 2>&1 | %FileCheck %s
+c CHECK: ERROR: --sparse must be auto, 0 (dense) or 1 (hash)
+p dnf 10
+1 2 0
+-3 4 0

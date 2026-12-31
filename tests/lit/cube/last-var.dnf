@@ -1,0 +1,4 @@
+c RUN: %pepin -s 1 %s 2>&1 | %FileCheck %s
+c CHECK: Weight no. solutions:
+p dnf 5
+5 -4 0

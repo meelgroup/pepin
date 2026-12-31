@@ -378,6 +378,12 @@ set(PEPIN_EXPORT_NAME "pepinTargets")
 
 add_subdirectory(src)
 
+option(ENABLE_TESTING "Build and register the tests with ctest" ON)
+if (ENABLE_TESTING AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
 # -----------------------------------------------------------------------------
 # Add uninstall target for makefiles
 # -----------------------------------------------------------------------------

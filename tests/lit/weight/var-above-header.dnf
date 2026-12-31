@@ -1,0 +1,5 @@
+c RUN: not %pepin %s 2>&1 | %FileCheck %s
+c CHECK: ERROR: weight given for var 6 but header has only 5 vars
+p dnf 5
+w 6 1/3
+1 0

@@ -1,0 +1,4 @@
+c RUN: not %pepin %s 2>&1 | %FileCheck %s
+c CHECK: we expected a number
+p dnf 5
+- 1 0

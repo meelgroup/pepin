@@ -1,0 +1,4 @@
+c RUN: not %pepin %s 2>&1 | %FileCheck %s
+c CHECK: ERROR! DIMACS header ('p dnf VARS') never found
+1 2 0
+p dnf 5

@@ -62,7 +62,10 @@ def limit_mem():
     if "ASAN_OPTIONS" in os.environ:  # ASan reserves terabytes of address space
         return
     lim = int(os.environ.get("FUZZ_MEM_MB", MEM_LIMIT_MB)) * 1024 * 1024
-    resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
+    except (ValueError, OSError):  # macOS may refuse
+        pass
 
 
 def run(cmd, timeout):
@@ -606,6 +609,9 @@ def test_one(opts, seed, keep=False):
         want = [r["runs"][0]["res"], r["runs"][1]["res"]] if repr_ == "auto" else [r["runs"][repr_]["res"]]
         if a["timeout"]:
             r["timeouts"] += 1
+            os.unlink(script)
+        elif a["rc"] != 0 and work >= 1e6 and "bad_alloc" in a["out"]:
+            r["oom"] = True  # the threads share one memory cap
             os.unlink(script)
         elif a["rc"] != 0 or len(a["qs"]) != len(at):
             fail(f"API run failed rc={a['rc']}", cmd=a["cmd"], out=a["out"][-3000:])

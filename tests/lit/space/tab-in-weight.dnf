@@ -1,0 +1,3 @@
+c RUN: printf 'p dnf 5\nw 1\t1/3\n1 0\n' > %t
+c RUN: not %pepin %t 2>&1 | %FileCheck %s
+c CHECK: ERROR: tab character on line 2

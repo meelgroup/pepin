@@ -1,0 +1,5 @@
+c RUN: not %pepin %s 2>&1 | %FileCheck %s
+c CHECK: ERROR: weight 15/10 is not in [0,1]
+p dnf 5
+w 1 1.5
+1 0

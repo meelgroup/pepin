@@ -1,0 +1,5 @@
+c RUN: not %pepin %s %s 2>&1 | %FileCheck %s
+c CHECK: ERROR: give exactly one input file
+p dnf 10
+1 2 0
+-3 4 0

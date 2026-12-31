@@ -1,0 +1,8 @@
+c RUN: %pepin -s 1 %s 2>&1 | %FileCheck %s
+c CHECK: Empty line
+c CHECK: Weight no. solutions:
+p dnf 5
+
+1 2 0
+
+-3 0

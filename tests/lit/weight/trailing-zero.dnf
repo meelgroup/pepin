@@ -1,0 +1,5 @@
+c RUN: %pepin -s 1 --verb 2 %s 2>&1 | %FileCheck %s
+c CHECK: var 1 dividend:1 divisor:3
+p dnf 5
+w 1 1/3 0
+1 0

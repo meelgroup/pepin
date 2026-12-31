@@ -1,0 +1,6 @@
+c RUN: %pepin --sparse 1 %s 2>&1 | %FileCheck %s
+c CHECK: representation: HASH
+c CHECK: Weight no. solutions:
+p dnf 10
+1 2 0
+-3 4 0

@@ -1,0 +1,5 @@
+c RUN: not %pepin %s 2>&1 | %FileCheck %s
+c CHECK: ERROR: weight of var 2 set after clauses were added
+p dnf 5
+1 0
+w 2 1/3

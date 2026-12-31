@@ -96,6 +96,15 @@ jobs:
         -S ..
         cmake --build . --config ${{matrix.build_type}} -v
 
+    - uses: actions/setup-python@v5
+      if: "!contains(matrix.os, 'windows')"
+      with:
+        python-version: '3.12'
+
+    - name: Install lit and filecheck
+      if: "!contains(matrix.os, 'windows')"
+      run: pip install lit filecheck
+
     - name: Configure & build (non-Windows)
       if: "!contains(matrix.os, 'windows')"
       shell: bash
@@ -103,7 +112,7 @@ jobs:
         cd project
         mkdir -p build && cd build
         cmake \
-        -DENABLE_TESTING=OFF \
+        -DENABLE_TESTING=ON \
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
         -DSTATICCOMPILE=${{ matrix.staticcompile }} \
         -S ..
@@ -111,7 +120,13 @@ jobs:
 
     - name: Test
       if: "!contains(matrix.os, 'windows')"
-      run: ctest -C ${{matrix.build_type}} --verbose
+      working-directory: project/build
+      run: ctest -C ${{matrix.build_type}} --output-on-failure
+
+    - name: Fuzz
+      if: "!contains(matrix.os, 'windows')"
+      working-directory: project/build
+      run: python3 ../scripts/fuzz_test.py --pepin ./pepin --api ./pepin-api-fuzz --ganak none --dnfklm none --time 60
 
     - name: Upload Artifact - Linux
       if: contains(matrix.os, 'ubuntu') && matrix.staticcompile == 'ON' && !contains(matrix.os, 'arm')

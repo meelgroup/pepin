@@ -1,0 +1,3 @@
+c RUN: not %pepin %s 2>&1 | %FileCheck %s
+c CHECK: ERROR: Number of variables in header cannot be less than 0
+p dnf -3
