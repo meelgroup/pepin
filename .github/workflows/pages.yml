@@ -23,8 +23,12 @@ jobs:
       working-directory: ${{ runner.temp }}
       run: |
         PREFIX="$(em-config CACHE)/sysroot"
-        wget --tries=5 https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
-        echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp-6.3.0.tar.xz" | sha256sum -c
+        for url in https://gmplib.org/download/gmp https://ftpmirror.gnu.org/gnu/gmp https://ftp.gnu.org/gnu/gmp; do
+          curl -fL --retry 2 --connect-timeout 30 --max-time 300 -o gmp-6.3.0.tar.xz "$url/gmp-6.3.0.tar.xz" &&
+            echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp-6.3.0.tar.xz" | shasum -a 256 -c && break
+          rm -f gmp-6.3.0.tar.xz
+        done
+        test -f gmp-6.3.0.tar.xz
         tar xf gmp-6.3.0.tar.xz
         cd gmp-6.3.0
         emconfigure ./configure --disable-assembly --disable-shared --host wasm32 --enable-cxx --prefix="$PREFIX"
