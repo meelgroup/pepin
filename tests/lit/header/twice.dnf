@@ -1,5 +1,5 @@
-c RUN: not %pepin %s 2>&1 | %FileCheck %s
-c CHECK: ERROR: header ('p dnf VARS') found twice, line 4
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: header ('p dnf VARS') found twice, line 4
 p dnf 5
 p dnf 5
 1 0

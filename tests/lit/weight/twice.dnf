@@ -1,5 +1,5 @@
-c RUN: not %pepin %s 2>&1 | %FileCheck %s
-c CHECK: ERROR: weight of var 1 given twice, line 5
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: weight of var 1 given twice, line 5
 p dnf 5
 w 1 1/3
 w 1 2/3

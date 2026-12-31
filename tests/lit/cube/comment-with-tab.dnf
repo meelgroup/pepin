@@ -1,5 +1,5 @@
-c RUN: %pepin -s 1 %s 2>&1 | %FileCheck %s
-c CHECK: Weight no. solutions:
+c RUN: %pepin -s 1 %s 2>&1 | %OutputCheck %s
+c CHECK-L: Weight no. solutions:
 c a	comment
 p dnf 5
 1 0

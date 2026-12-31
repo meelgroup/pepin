@@ -1,5 +1,5 @@
-c RUN: %pepin -s 1 %s 2>&1 | %FileCheck %s
-c CHECK: header says num vars: {{ *}}0
-c CHECK: Weight no. solutions:
+c RUN: %pepin -s 1 %s 2>&1 | %OutputCheck %s
+c CHECK: header says num vars:  +0
+c CHECK-L: Weight no. solutions:
 p dnf 0
 0

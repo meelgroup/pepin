@@ -1,4 +1,4 @@
-c RUN: not %pepin %s 2>&1 | %FileCheck %s
-c CHECK: ERROR: header must be 'p dnf VARS', got 'p cnf'
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: header must be 'p dnf VARS', got 'p cnf'
 p cnf 5 1
 1 0

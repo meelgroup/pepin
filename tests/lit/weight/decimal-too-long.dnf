@@ -1,5 +1,5 @@
-c RUN: not %pepin %s 2>&1 | %FileCheck %s
-c CHECK: ERROR: decimal weight must be in [0,1] with at most 9 digits
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: ERROR: decimal weight must be in [0,1] with at most 9 digits
 p dnf 5
 w 1 0.1234567891
 1 0

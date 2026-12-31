@@ -1,7 +1,7 @@
-c RUN: %pepin -s 1 --verb 2 %s 2>&1 | %FileCheck %s
-c CHECK: var 1 dividend:25 divisor:100
-c CHECK: var 2 dividend:10 divisor:10
-c CHECK: var 3 dividend:1 divisor:1000000000
+c RUN: %pepin -s 1 --verb 2 %s 2>&1 | %OutputCheck %s
+c CHECK-L: var 1 dividend:25 divisor:100
+c CHECK-L: var 2 dividend:10 divisor:10
+c CHECK-L: var 3 dividend:1 divisor:1000000000
 p dnf 5
 w 1 0.25
 w 2 1.0

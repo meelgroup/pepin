@@ -13,10 +13,9 @@ else()
 endif()
 
 find_program(LIT_TOOL NAMES lit llvm-lit)
-find_program(FILECHECK_TOOL NAMES FileCheck filecheck)
-if (LIT_TOOL AND FILECHECK_TOOL)
-    add_test(NAME lit COMMAND ${LIT_TOOL} -q -Dpepin=$<TARGET_FILE:pepin-bin> -Dfilecheck=${FILECHECK_TOOL}
+if (LIT_TOOL AND Python3_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/OutputCheck/bin/OutputCheck)
+    add_test(NAME lit COMMAND ${Python3_EXECUTABLE} ${LIT_TOOL} -q -Dpepin=$<TARGET_FILE:pepin-bin>
         ${CMAKE_CURRENT_SOURCE_DIR}/lit)
 else()
-    message(STATUS "lit or FileCheck not found (pip install lit filecheck), skipping the lit tests")
+    message(STATUS "lit or tests/OutputCheck not found (pip install lit; git submodule update --init), skipping the lit tests")
 endif()

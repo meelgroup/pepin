@@ -1,5 +1,5 @@
-c RUN: not %pepin %s 2>&1 | %FileCheck %s
-c CHECK: the number is too large
+c RUN: not %pepin %s 2>&1 | %OutputCheck %s
+c CHECK-L: the number is too large
 p dnf 5
 w 1 99999999999/99999999999
 1 0

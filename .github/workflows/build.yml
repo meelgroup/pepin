@@ -101,9 +101,9 @@ jobs:
       with:
         python-version: '3.12'
 
-    - name: Install lit and filecheck
+    - name: Install lit
       if: "!contains(matrix.os, 'windows')"
-      run: pip install lit filecheck
+      run: pip install lit
 
     - name: Configure & build (non-Windows)
       if: "!contains(matrix.os, 'windows')"
