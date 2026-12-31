@@ -35,7 +35,8 @@ using PepinNS::RepresentationType;
 // Dense is faster while its bucket fits in the cache, and up to 10x+ slower when it does not
 static constexpr uint64_t MAX_DENSE_BUCKET_BYTES = 8ULL << 20;
 
-// With AUTO, creating the counter is delayed until both nvars and n_cls are known
+// With AUTO, the counter is created only once a clause arrives or a result is asked for,
+// so that nvars and the clause count hint, if any, are known
 struct PepinNS::PepinPrivate {
     PepinPrivate(double _epsilon, double _delta, uint32_t _seed, uint32_t _verbosity,
                  RepresentationType _repr) :
@@ -47,7 +48,8 @@ struct PepinNS::PepinPrivate {
     PepinIntBase& get() {
         if (p) return *p;
         if (repr == RepresentationType::AUTO) {
-            const uint64_t bytes = calc_thresh(n_cls, epsilon, delta) * (pad_nvars(nvars) / 4);
+            const uint64_t expected_cls = has_n_cls ? n_cls : 1U << 20;
+            const uint64_t bytes = calc_thresh(expected_cls, epsilon, delta) * (pad_nvars(nvars) / 4);
             repr = bytes <= MAX_DENSE_BUCKET_BYTES ? RepresentationType::DENSE : RepresentationType::HASH;
             print_verb(1, "auto-selected representation: "
                 << (repr == RepresentationType::HASH ? "hash" : "dense"));
@@ -67,7 +69,6 @@ struct PepinNS::PepinPrivate {
         if (p || has_nvars) return get().new_vars(n);
         nvars = n;
         has_nvars = true;
-        if (has_n_cls) get();
         return pad_nvars(n);
     }
 
@@ -75,7 +76,6 @@ struct PepinNS::PepinPrivate {
         if (p) { p->set_n_cls(n); return; }
         n_cls = n;
         has_n_cls = true;
-        if (has_nvars) get();
     }
 
     void set_var_weight(uint32_t var, uint32_t dividend, uint32_t divisor) {
@@ -136,5 +136,6 @@ void PepinNS::Pepin::set_var_weight(
 }
 
 void PepinNS::Pepin::set_n_cls(uint32_t n_cls) { pepin->set_n_cls(n_cls); }
+void PepinNS::Pepin::print_stats() const { pepin->get().print_stats(); }
 const char* PepinNS::Pepin::get_version_sha1() { return PepinIntNS::get_version_sha1(); }
 const char* PepinNS::Pepin::get_compilation_env() { return PepinIntNS::get_compilation_env(); }

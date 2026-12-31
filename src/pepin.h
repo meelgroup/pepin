@@ -134,12 +134,15 @@ struct Pepin {
             const uint32_t dividend,
             const uint32_t divisor);
 
+    // Optional hint of the number of clauses, only used to pick the representation.
+    // All results can be asked for at any point, after any number of clauses.
     void set_n_cls(uint32_t n_cls);
     static const char* get_version_sha1();
     static const char* get_compilation_env();
     const mpf_t* get_low_prec_appx_num_points() const;
     const mpf_t* get_low_prec_appx_weighted_sol() const;
     const mpq_t* get_appx_weighted_sol() const;
+    void print_stats() const;
 
     PepinPrivate* pepin = NULL;
 };

@@ -45,6 +45,7 @@ using std::string;
 
 double startTime;
 int verb = 1;
+uint64_t print_every = 0;
 int seed = 1;
 double epsilon = 0.5;
 double delta = 0.36;
@@ -85,6 +86,11 @@ void add_dnfs_options() {
         .default_value(sparse)
         .help("Sample representation: auto, 0=dense, 1=hash (2 is an alias)");
 
+    program.add_argument("--print-every")
+        .action([&](const auto& a) {print_every = std::stoull(a);})
+        .default_value(print_every)
+        .help("Print the estimate after every this many clauses, 0 = never");
+
     program.add_argument("files").remaining().help("input file and output file");
 }
 
@@ -107,6 +113,7 @@ void readInAFile(const string& filename)
         std::exit(-1);
     }
 
+    parser.print_every = print_every;
     if (!parser.parse_DIMACS(in)) exit(-1);
 
     #ifndef USE_ZLIB
@@ -193,6 +200,7 @@ int main(int argc, char** argv)
         exit(-1);
     }
     readInAFile(files[0]);
+    if (verb >= 1) dnfs->print_stats();
 
     auto low_prec_num_points = dnfs->get_low_prec_appx_num_points();
     cout << "c [dnfs] Low-precision approx num points: " << std::fixed << std::setprecision(0)

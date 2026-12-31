@@ -24,13 +24,13 @@ formula**:
 - Memory depends on ε, δ and the number of variables, but not on the number
   of clauses. The input can be far larger than RAM, or be piped in from
   another program as it is generated.
-- The `p dnf VARS CLS` header must give the exact number of clauses: the
-  estimate is only available after exactly that many have been read. Weights
-  must be declared before the first clause.
-- Every incoming clause is checked against the whole in-memory sample bucket,
-  about `4·log2(m)·log2(1/δ)/ε²` samples for `m` clauses. The run time is
-  therefore roughly proportional to `m` times that, whatever the structure of
-  the formula.
+- The estimate is available after any number of clauses, with the same (ε, δ)
+  guarantee: `--print-every N` prints it every `N` clauses, and the library can
+  be asked at any point. The clause count in the `p dnf VARS CLS` header is
+  optional and only a hint. Weights must be declared before the first clause.
+- Every incoming clause is checked against the in-memory sample bucket, at most
+  `max(12·ln(8/δ)/ε², 6·ln(2(i+1)(i+2)/δ))` samples at clause `i`.
+- The guarantee is proven in Lean 4, see [proofs/](proofs/).
 
 ## Building
 You can try out Pepin [from your browser](https://meelgroup.github.io/pepin/).

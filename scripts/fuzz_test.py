@@ -252,16 +252,11 @@ def gen_weights(rng, nvars):
     return {v: rand_weight(rng, p_det) for v in vs}
 
 
-def write_dnf(path, nvars, terms, weights, rng, gz, invalid):
+def write_dnf(path, nvars, terms, weights, rng, gz, invalid, hdr):
     lines = []
     if rng.random() < 0.2:
         lines.append("c fuzz comment")
-    ncls = len(terms) + (invalid == "badvar")
-    if invalid == "fewer":
-        ncls += rng.randint(1, 3)
-    elif invalid == "more":
-        ncls = max(0, ncls - rng.randint(1, ncls))
-    lines.append(f"p dnf {nvars} {ncls}")
+    lines.append(f"p dnf {nvars}" + ("" if hdr is None else f" {hdr}"))
     for v, (num, den) in weights.items():
         if rng.random() < 0.3:
             lines.append(f"w -{v} {den - num}/{den}")
@@ -411,11 +406,12 @@ def approx_dnfklm(dnfklm, path, nvars, timeout):
 
 STATS_RE = re.compile(r"^c \[stats\] (\S+)\s+(\S+)$", re.M)
 RES_RE = re.compile(r"^c \[dnfs\] Weight no\. solutions: (\S+)$", re.M)
+LOWPREC_RE = re.compile(r"^c \[dnfs\] Low-precision weighted no\. solutions: (\S+)$", re.M)
 
 
-def run_pepin(opts, path, repr_, eps, delta, seed):
+def run_pepin(opts, path, repr_, eps, delta, seed, extra=()):
     cmd = [opts.pepin, "--sparse", str(repr_), "--epsilon", str(eps), "--delta", str(delta),
-           "--seed", str(seed), path]
+           "--seed", str(seed), *extra, path]
     rc, out, to = run(cmd, opts.timeout)
     res = None
     if rc == 0:
@@ -443,20 +439,23 @@ def make_test(seed):
         rng.shuffle(t)
     invalid = None
     if rng.random() < 0.04:
-        invalid = rng.choice(["fewer", "more", "bigweight", "zerodiv", "weightvar",
-                              "badvar", "lateweight"])
-        if invalid in ("more", "lateweight") and not terms:
-            invalid = "fewer"
+        invalid = rng.choice(["bigweight", "zerodiv", "weightvar", "badvar", "lateweight"])
+        if invalid == "lateweight" and not terms:
+            invalid = "bigweight"
+    # the clause count in the header is only a hint, it may be missing or wrong
+    r = rng.random()
+    hdr = len(terms) if r < 0.7 else None if r < 0.8 else \
+        len(terms) + rng.randint(1, 1000) if r < 0.9 else rng.randint(0, len(terms))
     gz = rng.random() < 0.1
     eps, delta, work = pick_eps_delta(rng, nvars, terms)
-    return rng, gname, nvars, terms, weights, invalid, gz, eps, delta, work
+    return rng, gname, nvars, terms, weights, invalid, gz, eps, delta, work, hdr
 
 
 def test_one(opts, seed, keep=False):
     t_start = time.time()
-    rng, gname, nvars, terms, weights, invalid, gz, eps, delta, work = make_test(seed)
+    rng, gname, nvars, terms, weights, invalid, gz, eps, delta, work, hdr = make_test(seed)
     path = unique_file(f"fuzz_s{seed}", ".dnf.gz" if gz else ".dnf")
-    write_dnf(path, nvars, terms, weights, rng, gz, invalid)
+    write_dnf(path, nvars, terms, weights, rng, gz, invalid, hdr)
     r = dict(seed=seed, gen=gname, nvars=nvars, ncls=len(terms), weighted=bool(weights),
              invalid=invalid, gz=gz, eps=eps, delta=delta, file=path, fails=[], runs=[],
              ref_kind=None, ref=None, oom=False, timeouts=0, t_start=t_start)
@@ -492,7 +491,7 @@ def test_one(opts, seed, keep=False):
         path2 = unique_file(f"fuzz_s{seed}_alt", ".dnf" if gz else ".dnf.gz")
         w2 = list(weights.items())
         rng.shuffle(w2)
-        write_dnf(path2, nvars, terms, dict(w2), random.Random(seed + 1), not gz, None)
+        write_dnf(path2, nvars, terms, dict(w2), random.Random(seed + 1), not gz, None, hdr)
         q = run_pepin(opts, path2, repr_, eps, delta, pseed)
         r["alt_diff_tested"] = True
         base = r["runs"][int(q["stats"].get("repr") == "hash") if repr_ == "auto" else repr_]
@@ -506,6 +505,32 @@ def test_one(opts, seed, keep=False):
                  a=f"{base['cmd']} -> {base['res']}", b=f"{q['cmd']} -> {q['res']}")
         else:
             os.unlink(path2)
+
+    # streaming: the estimate printed after T clauses must be what a run on just those T
+    # clauses gives, and must be accurate for them
+    if not r["fails"] and not r["oom"] and not r["timeouts"] and terms:
+        T = rng.randint(1, len(terms))
+        repr_ = rng.choice([0, 1, "auto"])
+        q = run_pepin(opts, path, repr_, eps, delta, pseed, ("--print-every", str(T)))
+        path3 = unique_file(f"fuzz_s{seed}_prefix", ".dnf")
+        write_dnf(path3, nvars, terms[:T], weights, random.Random(seed + 2), False, None, hdr)
+        q3 = run_pepin(opts, path3, repr_, eps, delta, pseed)
+        m = re.search(rf"^c \[dnfs\] after {T} clauses, weighted no\. solutions: (\S+)$", q["out"], re.M)
+        m3 = LOWPREC_RE.search(q3["out"])
+        if q["timeout"] or q3["timeout"]:
+            r["timeouts"] += 1
+            os.unlink(path3)
+        elif m is None or m3 is None or m.group(1) != m3.group(1):
+            fail(f"estimate after {T} clauses differs from a run on those clauses only",
+                 a=f"{q['cmd']} -> {m and m.group(1)}", b=f"{q3['cmd']} -> {m3 and m3.group(1)}")
+        else:
+            os.unlink(path3)
+            r["prefix_tested"] = True
+            if nvars <= 12:
+                ref = exact_brute(nvars, terms[:T], weights)
+                est = float(m.group(1))
+                within = abs(est - float(ref)) <= eps * float(ref) * (1 + 1e-3) + 1e-300
+                r["prefix_acc"] = dict(within=within, ratio=est / float(ref) if ref else None)
 
     if not r["fails"] and not r["oom"] and not r["timeouts"]:
         ref, kind = None, None
@@ -615,6 +640,7 @@ class Summary:
         self.stat_runs = Counter()
         self.acc = defaultdict(list)
         self.acc_regime = defaultdict(list)
+        self.acc_prefix = []
         self.times = []
 
     def add(self, r):
@@ -624,7 +650,9 @@ class Summary:
             self.failed.append(r)
         if r.get("invalid"):
             self.tags["invalid:" + r["invalid"]] += 1
-        for t in ("weighted", "gz", "oom", "alt_diff_tested", "auto_dense", "auto_hash"):
+        if r.get("prefix_acc"):
+            self.acc_prefix.append((r["prefix_acc"]["within"], r["delta"], r["prefix_acc"]["ratio"]))
+        for t in ("weighted", "gz", "oom", "alt_diff_tested", "auto_dense", "auto_hash", "prefix_tested"):
             if r.get(t):
                 self.tags[t] += 1
         if r.get("nvars") is not None and r["nvars"] % 4:
@@ -648,14 +676,15 @@ class Summary:
             if "within" in run_:
                 key = (mode, "weighted" if r["weighted"] else "unweighted")
                 self.acc[key].append((run_["within"], r["delta"], run_.get("ratio")))
-                regime = "p=1" if run_["stats"].get("expbit.final", 0) == 0 else "p<1"
+                regime = "level 0" if run_["stats"].get("expbit.final", 0) == 0 else "level>0"
                 small = run_["stats"].get("bucket.final", 0) < run_["stats"].get("thresh", 1) / 4
                 self.acc_regime[(regime, "small bucket" if small else "")].append(
                     (run_["within"], r["delta"], run_.get("ratio")))
 
     def accuracy_failures(self):
         bad = []
-        for key, rows in list(self.acc.items()) + list(self.acc_regime.items()):
+        for key, rows in list(self.acc.items()) + list(self.acc_regime.items()) + \
+                [(("prefix", "brute"), self.acc_prefix)]:
             viol = sum(1 for w, _, _ in rows if not w)
             if viol == 0:
                 continue
@@ -677,8 +706,10 @@ class Summary:
         print("\nAccuracy vs exact count (within = |est/exact - 1| <= eps):")
         print(f"  {'mode':<22} {'runs':>6} {'outside eps':>12} {'expected<=':>11} "
               f"{'p-value':>9} {'median|log2|':>13}")
-        for key in sorted(self.acc) + sorted(self.acc_regime):
-            rows = self.acc[key] if key in self.acc else self.acc_regime[key]
+        tab = [(k, self.acc[k]) for k in sorted(self.acc)] + \
+            [(k, self.acc_regime[k]) for k in sorted(self.acc_regime)] + \
+            [(("prefix", "brute"), self.acc_prefix)]
+        for key, rows in tab:
             viol = sum(1 for w, _, _ in rows if not w)
             exp = sum(d for _, d, _ in rows)
             p = poisson_binomial_tail([d for _, d, _ in rows], viol) if viol else 1.0

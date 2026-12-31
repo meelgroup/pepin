@@ -50,11 +50,19 @@ static void mpz_set_u64(mpz_t z, uint64_t v) {
     else mpz_import(z, 1, -1, sizeof(v), 0, 0, &v);
 }
 
-uint64_t PepinIntNS::calc_thresh(uint32_t n_cls, double epsilon, double delta) {
-    const uint64_t t = (int)(4.0*(std::log2(n_cls+1)/
-        (epsilon*epsilon))*std::log2(1.0/delta));
-    // loose eps/delta with few clauses rounds to 0, which never terminates
-    return std::max<uint64_t>(t, 16);
+double PepinIntNS::calc_acc_thresh(double epsilon, double delta) {
+    return 12.0*std::log(8.0/delta)/(epsilon*epsilon);
+}
+
+uint64_t PepinIntNS::calc_thresh(uint64_t i, double epsilon, double delta) {
+    const double step = 6.0*std::log(2.0*((double)i+1.0)*((double)i+2.0)/delta);
+    return (uint64_t)std::ceil(std::max(calc_acc_thresh(epsilon, delta), step));
+}
+
+// smallest k0 with 2^k0 >= A/4, so that even a single point is sampled ~A/4 times at level 0
+uint32_t PepinIntNS::calc_k0(double epsilon, double delta) {
+    const double a = calc_acc_thresh(epsilon, delta)/4.0;
+    return a <= 1.0 ? 0 : (uint32_t)std::ceil(std::log2(a));
 }
 
 template<typename T>
@@ -164,14 +172,7 @@ void Bucket<T>::print_contents() const {
 
 template<typename StorageType>
 void PepinInt<StorageType>::set_n_cls(uint32_t n_cls) {
-    thresh = calc_thresh(n_cls, epsilon, delta);
-    print_verb(2, "Threshold computed: " << thresh
-    << " -- cl num: " << n_cls
-    << " epsilon: " << std::setprecision(5) << epsilon
-    << " delta: " << std::setprecision(5) <<delta);
-
     n_cls_declared = n_cls;
-    if (n_cls == 0) finalize();
 }
 
 template<typename StorageType>
@@ -184,6 +185,7 @@ PepinInt<StorageType>::PepinInt(const double _epsilon, const double _delta,
     epsilon = _epsilon;
     delta = _delta;
     verbosity = _verbosity;
+    k0 = calc_k0(epsilon, delta);
 
     // set sample probability to 1
     mpq_init(sampl_prob);
@@ -287,8 +289,9 @@ template<typename StorageType>
 void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
 {
     get_cl_precision(cl, n);
-
     print_verb(3, "Clause precision: " << n);
+    // expected number of copies at level j is n*2^(k0-j)
+    mpz_mul_2exp(n, n, k0);
 
     // Smallest expbit with n*2^-expbit <= thresh, computed directly: halving one bit
     // at a time is quadratic when n has millions of bits (many vars/big divisors)
@@ -322,24 +325,7 @@ void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
         << " bucket size: " << bucket.get_size());
     mpz_set_ui(ni_plus_bucketsz, 0);
 
-    // Poisson(n*p) is a poor stand-in for Binomial(n,p) when p is not small (TV
-    // distance is up to p). Small p only: glibc's lgamma in libstdc++'s binomial
-    // raises spurious FP exceptions for huge n, and n <= thresh/p.
-    if (sampl_prob_expbit < 10 && mpz_sizeinbase(n, 2) <= 62) {
-        st.binom_calls++;
-        const double p = std::ldexp(1.0, -(int)sampl_prob_expbit);
-        // libstdc++ takes log(1-p) for p==1, which traps with FE_DIVBYZERO enabled
-        const uint64_t n_ui = mpz_get_u64(n);
-        uint64_t s = 0;
-        if (p == 1.0) s = n_ui;
-        else if (p > 0 && n_ui > 0) {
-            std::binomial_distribution<uint64_t> bin(n_ui, p);
-            s = bin(mtrand);
-        }
-        mpz_set_u64(samples_needed, s);
-    } else {
-        poisson(n, samples_needed);
-    }
+    poisson(n, samples_needed);
 
     while(true)  {
         mpz_add_ui(ni_plus_bucketsz, samples_needed, bucket.get_size());
@@ -448,55 +434,6 @@ void PepinInt<StorageType>::add_samples(
     }
 }
 
-// Lazy samples are drawn with replacement, but the bucket must be a set: when the
-// clause has few points, duplicates are likely, so draw distinct point indices
-// (Floyd) and decode each into a full assignment. A point index is mixed-radix:
-// first the weighted sub-points of the clause's own vars, then one digit per free
-// var with radix = its divisor (sub-point r means var=1 iff r < dividend).
-template<typename StorageType>
-void PepinInt<StorageType>::add_distinct_samples(
-        const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint64_t num, const uint64_t npoints)
-{
-    st.cls_distinct++;
-    st.samples_added += num;
-    st.samples_distinct += num;
-    added_samples_during_processing += num;
-
-    uint64_t cl_points = 1;
-    for(const Lit l: cl) {
-        seen[l.var()] = 1;
-        const auto& w = weights[l.var()];
-        cl_points *= l.sign() ? w.divisor - w.dividend : w.dividend;
-    }
-    free_digits.clear();
-    uint64_t check = cl_points;
-    for(uint32_t v = 0; v < nvars; v++) {
-        if (seen[v] || weights[v].divisor < 2) continue;
-        free_digits.push_back(v);
-        check *= weights[v].divisor;
-    }
-    for(const Lit l: cl) seen[l.var()] = 0;
-    release_assert(check == npoints);
-
-    chosen_set.clear();
-    chosen.clear();
-    for(uint64_t j = npoints - num; j < npoints; j++) {
-        std::uniform_int_distribution<uint64_t> d(0, j);
-        uint64_t t = d(mtrand);
-        if (!chosen_set.insert(t).second) {t = j; chosen_set.insert(j);}
-        chosen.push_back(t);
-    }
-    for(uint64_t idx: chosen) {
-        const uint64_t at = bucket.add_lazy(cl, dnf_cl_num);
-        idx /= cl_points;
-        for(const uint32_t v: free_digits) {
-            const auto& w = weights[v];
-            bucket.set_val(at, v, (idx % w.divisor) < w.dividend);
-            idx /= w.divisor;
-        }
-    }
-}
-
 template<typename T>
 void Bucket<T>::print_elems_stats(const uint64_t tot_num_dnf_cls) const
 {
@@ -525,35 +462,36 @@ void Bucket<T>::print_elems_stats(const uint64_t tot_num_dnf_cls) const
 }
 
 template<typename StorageType>
+void PepinInt<StorageType>::start() {
+    if (started) return;
+    started = true;
+    print_verb(2, "Starting, calculating prod precision");
+    // product tree: multiplying in one divisor at a time is quadratic in nvars
+    vector<mpz_class> f;
+    uint64_t acc = 1;
+    for(const auto& w: weights) {
+        if (acc > std::numeric_limits<uint64_t>::max() / w.divisor) {
+            f.emplace_back(std::to_string(acc));
+            acc = 1;
+        }
+        acc *= w.divisor;
+    }
+    f.emplace_back(std::to_string(acc));
+    while (f.size() > 1) {
+        for(size_t i = 0; i+1 < f.size(); i += 2) f[i/2] = f[i] * f[i+1];
+        if (f.size() % 2) f[f.size()/2] = f.back();
+        f.resize((f.size()+1)/2);
+    }
+    mpz_set(prod_precision, f[0].get_mpz_t());
+    // weights are final once clauses start streaming
+    bucket.set_weights(&weights);
+    last_10k_time = cpuTime();
+}
+
+template<typename StorageType>
 bool PepinInt<StorageType>::add_clause(const vector<Lit>& cl) {
-    assert(thresh != 0 && "The number of clauses was not set beforehand!");
-    if (num_cl_added == 0) {
-        print_verb(2, "First clause added, calculating prod precision");
-        // product tree: multiplying in one divisor at a time is quadratic in nvars
-        vector<mpz_class> f;
-        uint64_t acc = 1;
-        for(const auto& w: weights) {
-            if (acc > std::numeric_limits<uint64_t>::max() / w.divisor) {
-                f.emplace_back(std::to_string(acc));
-                acc = 1;
-            }
-            acc *= w.divisor;
-        }
-        f.emplace_back(std::to_string(acc));
-        while (f.size() > 1) {
-            for(size_t i = 0; i+1 < f.size(); i += 2) f[i/2] = f[i] * f[i+1];
-            if (f.size() % 2) f[f.size()/2] = f.back();
-            f.resize((f.size()+1)/2);
-        }
-        mpz_set(prod_precision, f[0].get_mpz_t());
-        // weights are final once clauses start streaming
-        bucket.set_weights(&weights);
-        last_10k_time = cpuTime();
-    }
-    if (num_cl_added >= n_cls_declared) {
-        cout << "ERROR: you are trying to add more clauses than were declared." << endl;
-        exit(-1);
-    }
+    start();
+    thresh = calc_thresh(num_cl_added, epsilon, delta);
 
     print_verb(2, "Adding clause: " << cl);
     print_verb(2, "CL num: " << num_cl_added);
@@ -592,22 +530,13 @@ bool PepinInt<StorageType>::add_clause(const vector<Lit>& cl) {
             cout << endl;
             exit(-1);
         }
-        uint64_t num_samples = mpz_get_u64(ni);
-        if (num_samples >= 2 && mpz_sizeinbase(n, 2) <= 62 &&
-            // s >= 2^21 means s^2*2^20 >= 2^62 > n; below that, no overflow
-            (num_samples >= (1ULL << 21) || ((num_samples*num_samples) << 20) >= mpz_get_u64(n)))
-        {
-            add_distinct_samples(cl_tmp, num_cl_added, num_samples, mpz_get_u64(n));
-        } else if (num_samples > 0) {
-            add_samples(cl_tmp, num_cl_added, num_samples);
-        }
+        const uint64_t num_samples = mpz_get_u64(ni);
+        if (num_samples > 0) add_samples(cl_tmp, num_cl_added, num_samples);
     }
 
     num_cl_added++;
     if (verbosity >= 2) {
         cout << "-- after add_clause --" << endl;
-        mpq_div_2exp(sampl_prob, constant_one, sampl_prob_expbit);
-        //cout << "sampl_prob:" << sampl_prob << endl;
         cout << "bucket size:" << bucket.get_size() << endl;
         if (verbosity >= 3) bucket.print_contents();
         cout << "Threshold: " << thresh << endl;
@@ -620,28 +549,16 @@ bool PepinInt<StorageType>::add_clause(const vector<Lit>& cl) {
         last_10k_time = cpuTime();
         added_samples_during_processing = 0;
     }
-
-    if (num_cl_added == n_cls_declared) {
-        finalize();
-        return true;
-    }
-    return false;
+    return true;
 }
 
 template<typename StorageType>
-void PepinInt<StorageType>::finalize()
+void PepinInt<StorageType>::compute_estimates() const
 {
-    print_verb(1, "*** Finished.***");
-    print_verb(1, "Num CL processed: " << num_cl_added);
-    if (verbosity >= 1) {
-        if (bucket.get_size() > 0) bucket.print_elems_stats(num_cl_added);
-        print_stats();
-    }
-
-    // bucket_size/sampl_prob/prod_precision
+    // bucket_size * 2^(expbit-k0) / prod_precision
     mpq_set_ui(weigh_num_sols, bucket.get_size(), 1);
-    mpq_div_2exp(sampl_prob, constant_one, sampl_prob_expbit);
-    mpq_div(weigh_num_sols, weigh_num_sols, sampl_prob);
+    if (sampl_prob_expbit >= k0) mpq_mul_2exp(weigh_num_sols, weigh_num_sols, sampl_prob_expbit - k0);
+    else mpq_div_2exp(weigh_num_sols, weigh_num_sols, k0 - sampl_prob_expbit);
     mpq_t tmp2;
     mpq_init(tmp2);
     mpq_set_z(tmp2, prod_precision);
@@ -653,24 +570,20 @@ void PepinInt<StorageType>::finalize()
     if (bucket.get_size() == 0) {
         mpf_set_ui(low_prec_num_points, 0);
     } else {
-        double buck_size_log2 = log2(bucket.get_size());
-        buck_size_log2 += sampl_prob_expbit;
-        print_verb(1, "Bucket expbit: " << sampl_prob_expbit << " bucket log2: " << log2(bucket.get_size()));
-        print_verb(1, "bucket_size/sampl_prob : 2**" << buck_size_log2);
-
+        const double buck_size_log2 = log2(bucket.get_size()) + sampl_prob_expbit - (double)k0;
         // Bignum cannot do 2**(float), so: z*2**floor(float), z = 2**(float-floor(float))
         mpf_set_d(low_prec_num_points, std::exp2(buck_size_log2-std::floor(buck_size_log2)));
-        // can be negative with fake vars and a small bucket; mp_bitcnt_t is unsigned
+        // mp_bitcnt_t is unsigned
         const long e = (long)std::floor(buck_size_log2) - (long)num_fake_vars;
         if (e >= 0) mpf_mul_2exp(low_prec_num_points, low_prec_num_points, e);
         else mpf_div_2exp(low_prec_num_points, low_prec_num_points, -e);
     }
-    ret_set = true;
 }
 
 template<typename StorageType>
 void PepinInt<StorageType>::print_stats() const
 {
+    if (bucket.get_size() > 0) bucket.print_elems_stats(num_cl_added);
     const auto& b = bucket.stats();
     uint64_t n_weighted = 0;
     uint64_t n_det = 0;
@@ -688,6 +601,7 @@ void PepinInt<StorageType>::print_stats() const
     p("vars.weighted", n_weighted);
     p("vars.deterministic", n_det);
     p("thresh", thresh);
+    p("k0", k0);
     p("cls", num_cl_added);
     p("cls.empty", st.cls_empty);
     p("cls.contradictory", st.cls_contradictory);
@@ -699,9 +613,6 @@ void PepinInt<StorageType>::print_stats() const
     p("samples.added", st.samples_added);
     p("samples.slot_new", b.slot_new);
     p("samples.slot_reused", b.slot_reused);
-    p("binom.calls", st.binom_calls);
-    p("cls.distinct", st.cls_distinct);
-    p("samples.distinct", st.samples_distinct);
     p("poisson.calls", st.poisson_calls);
     p("poisson.zero", st.poisson_zero);
     p("halve.quick", st.halve_quick);
@@ -719,29 +630,23 @@ void PepinInt<StorageType>::print_stats() const
 }
 
 
-template<typename StorageType>
-void PepinInt<StorageType>::check_ready() const
-{
-    if (!ret_set) {
-        cout << "ERROR, return value not yet available" << endl;
-        assert(false);
-        exit(-1);
-    }
-}
 
 template<typename StorageType>
 const mpf_t* PepinInt<StorageType>::get_low_prec_appx_num_points() const {
-    check_ready();
+    const_cast<PepinInt*>(this)->start();
+    compute_estimates();
     return &low_prec_num_points;
 }
 template<typename StorageType>
 const mpf_t* PepinInt<StorageType>::get_low_prec_appx_weighted_sol() const {
-    check_ready();
+    const_cast<PepinInt*>(this)->start();
+    compute_estimates();
     return &low_prec_weigh_num_sols;
 }
 template<typename StorageType>
 const mpq_t* PepinInt<StorageType>::get_appx_weighted_sol() const {
-    check_ready();
+    const_cast<PepinInt*>(this)->start();
+    compute_estimates();
     return &weigh_num_sols;
 }
 

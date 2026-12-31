@@ -1,0 +1,14 @@
+name = "pepinproofs"
+defaultTargets = ["Pepin"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+git = "https://github.com/leanprover-community/mathlib4.git"
+rev = "v4.15.0"
+
+[[lean_lib]]
+name = "Arlib"
+
+[[lean_lib]]
+name = "Pepin"
