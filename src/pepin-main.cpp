@@ -91,7 +91,7 @@ void add_dnfs_options() {
         .default_value(print_every)
         .help("Print the estimate after every this many clauses, 0 = never");
 
-    program.add_argument("files").remaining().help("input file and output file");
+    program.add_argument("files").remaining().help("input DNF file, gzipped or not");
 }
 
 void readInAFile(const string& filename)
