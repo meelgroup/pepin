@@ -33,6 +33,7 @@
               ./CMakeLists.txt
               ./cmake
               ./scripts
+              ./tests
               ./pepinConfig.cmake.in
             ];
           };

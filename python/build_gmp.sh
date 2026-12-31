@@ -3,9 +3,12 @@
 set -e
 PREFIX=$1
 SHA=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
+# manylinux has only sha256sum, macOS may have only shasum
+SUM=sha256sum
+command -v sha256sum > /dev/null || SUM="shasum -a 256"
 for url in https://gmplib.org/download/gmp https://ftpmirror.gnu.org/gnu/gmp https://ftp.gnu.org/gnu/gmp; do
   curl -fL --retry 2 --connect-timeout 30 --max-time 300 -o gmp-6.3.0.tar.xz "$url/gmp-6.3.0.tar.xz" &&
-    echo "$SHA  gmp-6.3.0.tar.xz" | shasum -a 256 -c && break
+    echo "$SHA  gmp-6.3.0.tar.xz" | $SUM -c && break
   rm -f gmp-6.3.0.tar.xz
 done
 test -f gmp-6.3.0.tar.xz
