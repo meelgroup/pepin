@@ -8,8 +8,8 @@ import Pepin.Tails
 `sz` with the law the algorithm gives them (Poisson, with mean the number of points seen times
 the rate, and fewer copies at higher levels), the estimate after `S T` is within `1 ± ε` of
 `|S 0 ∪ … ∪ S T|` except with probability at most `δ`. Nothing depends on how many sets come
-after `S T`, so the estimate can be read after any set. `Pepin.Construction` shows that such
-bucket sizes exist.
+after `S T`, so the estimate can be read after any set. `Pepin.Sampler` applies it to the
+sampler as Pepin runs it.
 -/
 
 namespace Pepin
