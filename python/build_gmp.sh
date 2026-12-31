@@ -19,6 +19,10 @@ cd gmp-6.3.0
 # a GMP tuned for the build machine's CPU crashes on older ones
 FAT=
 [ "$(uname -m)" = x86_64 ] && FAT=--enable-fat
+# with chained fixups (macOS >= 12 targets), libgmp.dylib on x86_64 jumps through unbound pointers
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ]; then
+  export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-11.0}
+fi
 ./configure --prefix="$PREFIX" --enable-cxx $FAT "$@"
 make -j"$(getconf _NPROCESSORS_ONLN)"
 make install
