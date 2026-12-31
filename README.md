@@ -39,7 +39,8 @@ formula**:
 - **Sampling**: new copies are always drawn by Poisson. Each copy draws its survival level once,
   when it is made, instead of flipping a coin at every halving. The law is the same, but the
   run becomes a fixed function of independent draws.
-- The smaller threshold makes Pepin 1.4–9x faster at ε ≤ 0.3.
+- The smaller threshold makes Pepin about 4x faster at ε ≤ 0.3 (1.1–12x per instance), and
+  about as fast at ε = 0.8.
 
 ## Proof
 [proofs/](proofs/) has a Lean 4 proof (`lake build`, no `sorry`) that after any number of
