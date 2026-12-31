@@ -23,8 +23,12 @@ jobs:
       working-directory: ${{ runner.temp }}
       run: |
         PREFIX="$(em-config CACHE)/sysroot"
-        wget --tries=5 https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
-        echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp-6.3.0.tar.xz" | sha256sum -c
+        for url in https://gmplib.org/download/gmp https://ftpmirror.gnu.org/gnu/gmp https://ftp.gnu.org/gnu/gmp; do
+          curl -fL --retry 2 --connect-timeout 30 --max-time 300 -o gmp-6.3.0.tar.xz "$url/gmp-6.3.0.tar.xz" &&
+            echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp-6.3.0.tar.xz" | shasum -a 256 -c && break
+          rm -f gmp-6.3.0.tar.xz
+        done
+        test -f gmp-6.3.0.tar.xz
         tar xf gmp-6.3.0.tar.xz
         cd gmp-6.3.0
         emconfigure ./configure --disable-assembly --disable-shared --host wasm32 --enable-cxx --prefix="$PREFIX"
@@ -42,8 +46,10 @@ jobs:
 
     - name: Test
       run: |
-        printf 'p dnf 20 2\n1 2 3 0\n1 -5 0\n' > t.dnf
-        for sparse in auto 0 1; do
+        printf 'p dnf 20\n1 2 3 0\n1 -5 0\n' > t.dnf
+        printf 'p dnf 20 2\n1 2 3 0\n1 -5 0\n' > t2.dnf
+        for sparse in auto 0 1 old-header; do
+          [ $sparse = old-header ] && { mv t2.dnf t.dnf; sparse=auto; }
           node build-wasm/pepin.js --epsilon 0.15 --delta 0.1 --sparse $sparse /dev/stdin < t.dnf | tee out.txt
           # exact count is 327680
           awk '/Low-precision approx num points:/ {n=$NF} END {exit !(n > 278528 && n < 376832)}' out.txt

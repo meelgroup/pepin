@@ -273,9 +273,12 @@ struct BucketStats {
 
 class ElemDat {
 public:
-    explicit ElemDat (uint32_t  _dnf_cl_num)
-        : dnf_cl_num(_dnf_cl_num)
+    ElemDat (uint32_t _dnf_cl_num, uint32_t _level)
+        : level(_level), dnf_cl_num(_dnf_cl_num)
     {}
+
+    // drawn at creation: the sample is kept at levels <= level, see proofs/
+    uint32_t level;
 
     bool empty = false;
     uint32_t checked = 0;
@@ -292,23 +295,23 @@ public:
     {}
 
     // Returns a sample_idx (not a linear position).
-    uint64_t add_lazy_common(const uint64_t dnf_cl_num) {
+    uint64_t add_lazy_common(const uint64_t dnf_cl_num, const uint32_t level) {
         uint64_t at;
         if (empties.empty()) {
             st.slot_new++;
             at = elems.add_sample();
-            elems_dat.push_back(ElemDat(dnf_cl_num));
+            elems_dat.push_back(ElemDat(dnf_cl_num, level));
         } else {
             st.slot_reused++;
             at = empties.back();
             empties.pop_back();
             elems.reset_sample(at);
-            elems_dat[at] = ElemDat(dnf_cl_num);
+            elems_dat[at] = ElemDat(dnf_cl_num, level);
         }
         return at;
     }
 
-    uint64_t add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num);
+    uint64_t add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint32_t level);
     void set_val(uint64_t at, uint32_t var, value v) { elems.set(at, var, v); }
     uint64_t get_size() const { return size; }
     const BucketStats& stats() const { return st; }
@@ -327,7 +330,7 @@ public:
         size--;
     }
 
-    void remove_half(std::mt19937_64& mtrand);
+    void remove_below(const uint32_t level);
     void print_contents() const;
     void set_nvars(uint64_t _nvars) {
         assert(_nvars > 0);
@@ -357,7 +360,11 @@ private:
 
 // nvars must be a multiple of 4 and nonzero, see DenseElems
 inline uint32_t pad_nvars(uint32_t n) { return n == 0 ? 4 : (n + 3) / 4 * 4; }
-uint64_t calc_thresh(uint32_t n_cls, double epsilon, double delta);
+// See proofs/: A is the accuracy part of the threshold, clause i (from 0) gets
+// max(A, 6 ln(2(i+1)(i+2)/delta)), and level j samples each point Poisson(2^(k0-j)) times
+double calc_acc_thresh(double epsilon, double delta);
+uint64_t calc_thresh(uint64_t i, double epsilon, double delta);
+uint32_t calc_k0(double epsilon, double delta);
 
 // Base class for runtime polymorphism
 struct PepinIntBase {
@@ -366,10 +373,10 @@ struct PepinIntBase {
     virtual bool add_clause(const vector<Lit>& cl) = 0;
     virtual uint32_t nVars() const = 0;
     virtual void set_var_weight(const uint32_t var, const uint32_t dividend, const uint32_t divisor) = 0;
-    virtual void set_n_cls(uint32_t n_cls) = 0;
     virtual const mpf_t* get_low_prec_appx_num_points() const = 0;
     virtual const mpf_t* get_low_prec_appx_weighted_sol() const = 0;
     virtual const mpq_t* get_appx_weighted_sol() const = 0;
+    virtual void print_stats() const = 0;
 };
 
 template<typename StorageType>
@@ -380,7 +387,10 @@ public:
     ~PepinInt();
 
     uint32_t new_vars(uint32_t n) override {
-        release_assert(nvars == 0);
+        if (nvars != 0) {
+            cout << "ERROR: new_vars() can only be called once" << endl;
+            exit(-1);
+        }
         num_fake_vars = pad_nvars(n) - n;
         n += num_fake_vars;
         print_verb(2, "fake num vars: " << num_fake_vars);
@@ -388,22 +398,20 @@ public:
         nvars = n;
         weights.resize(nvars);
         bucket.set_nvars(nvars);
-        seen.resize(nvars, false);
 
         return nvars;
     }
 
     bool add_clause(const vector<Lit>& cl) override;
-    void magic(const vector<Lit>& cl, mpz_t ni);
+    void magic(const vector<Lit>& cl);
+    uint32_t draw_geom();
     void get_cl_precision(const vector<Lit>& cl, mpz_t cl_prec_out);
-    void poisson(mpz_t n_local, mpz_t samples_needed_out);
-    void add_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint64_t num_samples);
-    void add_distinct_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num,
-                              const uint64_t num, const uint64_t npoints);
+    uint64_t poisson(mpz_t n_local);
+    void add_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num);
 
-    void check_ready() const;
-    void finalize();
-    void print_stats() const;
+    void start();
+    void compute_estimates() const;
+    void print_stats() const override;
     const mpf_t* get_low_prec_appx_num_points() const override;
     const mpf_t* get_low_prec_appx_weighted_sol() const override;
     const mpq_t* get_appx_weighted_sol() const override;
@@ -414,7 +422,7 @@ public:
             const uint32_t dividend,
             const uint32_t divisor) override
     {
-        if (num_cl_added > 0) {
+        if (started) {
             cout << "ERROR: weight of var " << var+1
                 << " set after clauses were added. Weights must come first." << endl;
             exit(-1);
@@ -438,7 +446,6 @@ public:
         << " divisor:" << divisor);
     }
 
-    void set_n_cls(uint32_t n_cls) override;
     const char* get_version_info() const;
     const char* get_compilation_env() const;
 
@@ -447,14 +454,14 @@ private:
     // For calculating birthday paradox
     vector<Weight> weights;
     bool all_default_weights = true;
-    vector<uint8_t> seen;
 
     uint32_t num_fake_vars = 0; // needed to be able to have nvars %4 == 0
     uint32_t nvars = 0;
-    uint32_t n_cls_declared = 0;
     double epsilon;
     double delta;
-    uint64_t thresh = 0; //intentionally wrong
+    uint64_t thresh = 0;
+    uint32_t k0 = 0;
+    bool started = false;
     mpq_t sampl_prob;
     uint32_t sampl_prob_expbit = 0;
     mpz_t prod_precision;
@@ -464,6 +471,7 @@ private:
     double last_10k_time;
     uint64_t added_samples_during_processing = 0;
     std::mt19937_64 mtrand;
+    vector<uint32_t> new_levels;
 
     struct Stats {
         uint64_t cls_empty = 0;
@@ -474,9 +482,6 @@ private:
         uint64_t cls_zero_prec = 0;
         uint64_t cls_got_samples = 0;
         uint64_t samples_added = 0;
-        uint64_t binom_calls = 0;
-        uint64_t cls_distinct = 0;
-        uint64_t samples_distinct = 0;
         uint64_t poisson_calls = 0;
         uint64_t poisson_zero = 0;
         uint64_t halve_quick = 0;
@@ -488,19 +493,13 @@ private:
 
     //temporaries
     mpz_t n;
-    mpz_t ni_plus_bucketsz;
-    mpz_t ni;
     mpz_t tmp_z;
     vector<Lit> cl_tmp;
-    vector<uint32_t> free_digits;
-    vector<uint64_t> chosen;
-    std::unordered_set<uint64_t> chosen_set;
 
     // Return
-    bool ret_set = false;
-    mpq_t weigh_num_sols;
-    mpf_t low_prec_weigh_num_sols;
-    mpf_t low_prec_num_points;
+    mutable mpq_t weigh_num_sols;
+    mutable mpf_t low_prec_weigh_num_sols;
+    mutable mpf_t low_prec_num_points;
 };
 
 }

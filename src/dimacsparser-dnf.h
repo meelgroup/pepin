@@ -52,6 +52,8 @@ class DimacsParser
         template <class T> bool parse_DIMACS(
             T input_stream);
         uint64_t max_var = std::numeric_limits<uint64_t>::max();
+        // print the estimate after every this many clauses, 0 = never
+        uint64_t print_every = 0;
         vector<uint32_t> sampling_vars;
         vector<double> weights;
         const std::string dimacs_spec = "http://www.satcompetition.org/2009/format-benchmarks2009.html";
@@ -75,7 +77,6 @@ class DimacsParser
         //check header strictly
         bool header_found = false;
         int num_header_vars = 0;
-        int num_header_cls = 0;
 
         //Reduce temp overhead
         vector<Lit> lits;
@@ -243,24 +244,18 @@ bool DimacsParser<C, S>::parse_header(C& in)
         }
         header_found = true;
 
-        if (!in.parseInt(num_header_vars, lineNum)
-            || !in.parseInt(num_header_cls, lineNum)
-        ) {
-            return false;
-        }
+        if (!in.parseInt(num_header_vars, lineNum)) return false;
+        in.skipWhitespace();
+        // a clause count after the vars, from the old format, is ignored: clauses are streamed
+        int ignored_cls;
+        if (*in != '\n' && *in != EOF && !in.parseInt(ignored_cls, lineNum)) return false;
         if (verbosity) {
             cout << "c [dnfs] header says num vars:   " << std::setw(12) << num_header_vars << endl;
-            cout << "c [dnfs] header says num clauses:" <<  std::setw(12) << num_header_cls << endl;
         }
         if (num_header_vars < 0) {
             std::cout << "ERROR: Number of variables in header cannot be less than 0" << endl;
             return false;
         }
-        if (num_header_cls < 0) {
-            std::cout << "ERROR: Number of clauses in header cannot be less than 0" << endl;
-            return false;
-        }
-        solver->set_n_cls(num_header_cls);
         solver->new_vars(num_header_vars);
     } else {
         std::cout
@@ -293,13 +288,13 @@ bool DimacsParser<C, S>::parse_and_add_clause(C& in)
         return false;
     }
     lineNum++;
-    if ((int64_t)norm_clauses_added >= num_header_cls) {
-        cout << "ERROR: more clauses than the " << num_header_cls
-            << " declared in the header, at line " << lineNum << endl;
-        return false;
-    }
     solver->add_clause(lits);
     norm_clauses_added++;
+    if (print_every && norm_clauses_added % print_every == 0) {
+        cout << "c [dnfs] after " << norm_clauses_added << " clauses, weighted no. solutions: "
+            << std::scientific << std::setprecision(4) << *solver->get_low_prec_appx_weighted_sol()
+            << std::defaultfloat << endl;
+    }
     return true;
 }
 
@@ -367,11 +362,6 @@ bool DimacsParser<C, S>::parse_DIMACS(
     }
     if (!header_found) {
         cout << "ERROR: no 'p dnf vars cls' header found" << endl;
-        return false;
-    }
-    if ((int64_t)norm_clauses_added != num_header_cls) {
-        cout << "ERROR: header declared " << num_header_cls << " clauses but "
-            << norm_clauses_added << " were found" << endl;
         return false;
     }
 

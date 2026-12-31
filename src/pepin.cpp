@@ -35,19 +35,24 @@ using PepinNS::RepresentationType;
 // Dense is faster while its bucket fits in the cache, and up to 10x+ slower when it does not
 static constexpr uint64_t MAX_DENSE_BUCKET_BYTES = 8ULL << 20;
 
-// With AUTO, creating the counter is delayed until both nvars and n_cls are known
+// The counter is created only once a clause arrives or a result is asked for, so that AUTO
+// knows nvars, and calls are accepted in the same order in every mode
 struct PepinNS::PepinPrivate {
     PepinPrivate(double _epsilon, double _delta, uint32_t _seed, uint32_t _verbosity,
                  RepresentationType _repr) :
         epsilon(_epsilon), delta(_delta), seed(_seed), verbosity(_verbosity), repr(_repr)
     {
-        if (repr != RepresentationType::AUTO) get();
+        if (!(epsilon > 0) || !(delta > 0 && delta < 1)) {
+            std::cout << "ERROR: epsilon must be > 0 and delta must be in (0,1)" << std::endl;
+            exit(-1);
+        }
     }
 
     PepinIntBase& get() {
         if (p) return *p;
         if (repr == RepresentationType::AUTO) {
-            const uint64_t bytes = calc_thresh(n_cls, epsilon, delta) * (pad_nvars(nvars) / 4);
+            // the threshold grows only logarithmically with the clause count
+            const uint64_t bytes = calc_thresh(1U << 20, epsilon, delta) * (pad_nvars(nvars) / 4);
             repr = bytes <= MAX_DENSE_BUCKET_BYTES ? RepresentationType::DENSE : RepresentationType::HASH;
             print_verb(1, "auto-selected representation: "
                 << (repr == RepresentationType::HASH ? "hash" : "dense"));
@@ -59,7 +64,6 @@ struct PepinNS::PepinPrivate {
         if (has_nvars) p->new_vars(nvars);
         for(const auto& w: weights) p->set_var_weight(w.var, w.dividend, w.divisor);
         weights.clear();
-        if (has_n_cls) p->set_n_cls(n_cls);
         return *p;
     }
 
@@ -67,15 +71,7 @@ struct PepinNS::PepinPrivate {
         if (p || has_nvars) return get().new_vars(n);
         nvars = n;
         has_nvars = true;
-        if (has_n_cls) get();
         return pad_nvars(n);
-    }
-
-    void set_n_cls(uint32_t n) {
-        if (p) { p->set_n_cls(n); return; }
-        n_cls = n;
-        has_n_cls = true;
-        if (has_nvars) get();
     }
 
     void set_var_weight(uint32_t var, uint32_t dividend, uint32_t divisor) {
@@ -97,9 +93,7 @@ private:
     const uint32_t verbosity;
     RepresentationType repr;
     uint32_t nvars = 0;
-    uint32_t n_cls = 0;
     bool has_nvars = false;
-    bool has_n_cls = false;
     std::vector<VarWeight> weights;
     std::unique_ptr<PepinIntBase> p;
 };
@@ -135,6 +129,6 @@ void PepinNS::Pepin::set_var_weight(
     pepin->set_var_weight(var, dividend, divisor);
 }
 
-void PepinNS::Pepin::set_n_cls(uint32_t n_cls) { pepin->set_n_cls(n_cls); }
+void PepinNS::Pepin::print_stats() const { pepin->get().print_stats(); }
 const char* PepinNS::Pepin::get_version_sha1() { return PepinIntNS::get_version_sha1(); }
 const char* PepinNS::Pepin::get_compilation_env() { return PepinIntNS::get_compilation_env(); }

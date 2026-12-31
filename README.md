@@ -10,7 +10,7 @@ The tool takes in a set of cubes from a DNF file, such as this, that has 20
 dimensions, and 2 cubes:
 ```plain
 $ cat myfile.dnf
-p dnf 20 2
+p dnf 20
 1 2 3 0
 1 -5 0
 ```
@@ -24,13 +24,35 @@ formula**:
 - Memory depends on ε, δ and the number of variables, but not on the number
   of clauses. The input can be far larger than RAM, or be piped in from
   another program as it is generated.
-- The `p dnf VARS CLS` header must give the exact number of clauses: the
-  estimate is only available after exactly that many have been read. Weights
-  must be declared before the first clause.
-- Every incoming clause is checked against the whole in-memory sample bucket,
-  about `4·log2(m)·log2(1/δ)/ε²` samples for `m` clauses. The run time is
-  therefore roughly proportional to `m` times that, whatever the structure of
-  the formula.
+- The estimate is available after any number of clauses, with the same (ε, δ)
+  guarantee: `--print-every N` prints it every `N` clauses, and the library can
+  be asked at any point. The header is `p dnf VARS`; a clause count after it,
+  as in the old format, is ignored. Weights must be declared before the first clause.
+
+## Changes from the IJCAI'23 paper
+- **Streaming**: the paper's threshold depends on the total number of clauses `m`. Here clause
+  `i` gets `max(12·ln(8/δ)/ε², 6·ln(2(i+1)(i+2)/δ))`, so `m` need not be known, and the
+  guarantee holds after every clause.
+- **Starting rate**: the paper samples with probability 1 at first, which its analysis does not
+  cover when the union is smaller than a quarter of the threshold. Pepin now starts at a rate
+  of `2^k0 ≥ 3·ln(8/δ)/ε²` expected copies per point.
+- **Sampling**: new copies are always drawn by Poisson. Each copy draws its survival level once,
+  when it is made, instead of flipping a coin at every halving. The law is the same, but the
+  run becomes a fixed function of independent draws.
+- The smaller threshold makes Pepin 1.4–9x faster at ε ≤ 0.3.
+
+## Proof
+[proofs/](proofs/) has a Lean 4 proof (`lake build`, no `sorry`) that after any number of
+clauses the estimate is within `1 ± ε` of the true count, except with probability at most δ,
+for `ε ≤ 1`. The proof is about a model of the sampler, so it relies on:
+- the C++ code matching that model (checked by reading the code and by fuzzing);
+- the PRNG and the lazily drawn variable values behaving like independent fair coins (for a
+  weight `p/q`, the hash representation is off by up to `q/2^32`);
+- the stopping point not depending on Pepin's random choices;
+- `double` rounding in the thresholds and the Poisson mean being harmless;
+- the compiler, libstdc++, GMP, the Lean kernel and Mathlib being correct.
+
+[proofs/README.md](proofs/README.md) lists every assumption in detail, and the credits.
 
 ## Building
 You can try out Pepin [from your browser](https://meelgroup.github.io/pepin/), or
@@ -74,22 +96,6 @@ representation could be faster, try `--sparse 0` (dense) or `--sparse 1` (hash).
 Dense stores every variable of each sample, while hash stores only the variables
 of the clause that generated it and derives the rest on demand.
 
-## Note on tight (ε, δ) PAC bounds
-Burkhardt, Harris, and Schmitt (*Scalable Algorithms for Approximate DNF
-Model Counting*, Figure 1: n=15,000, m=11,250, ε=0.1, δ=0.05) speculate
-that Pepin will "become much slower for the tighter bounds ε=0.1, δ=0.05"
-than at the looser ε=0.8, δ=0.36 it was originally benchmarked on. It
-doesn't — wall times in seconds on monotone random instances:
-
-| k  | dense | hash |
-|---:|------:|-----:|
-|  3 |  8.29 | 3.82 |
-|  5 |  5.44 | 4.15 |
-|  8 |  4.20 | 4.34 |
-| 13 |  4.22 | 4.66 |
-| 21 |  3.60 | 4.70 |
-| 34 |  3.22 | 4.78 |
-
 ## Weighted Counting
 Pepin is a streaming, weighted approximate model. Because it works with data
 streams, you must declare the weights of all literals before you start the
@@ -97,7 +103,7 @@ stream. Hence, the weights need to be declared at the top of the DNF file. Here
 is an example:
 ```plain
 $ cat myfile-weighted.dnf
-p dnf 20 2
+p dnf 20
 w 1 2/3
 w 2 3/4
 1 2 3 0
@@ -120,7 +126,6 @@ using namespace PepinNS;
 int main() {
   Pepin pepin;
   pepin.new_vars(20);
-  pepin.set_n_cls(2);
 
   typedef std::vector<Lit> CL;
   pepin.add_clause(CL{itol(1), itol(2), itol(3)});
