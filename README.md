@@ -73,22 +73,6 @@ representation could be faster, try `--sparse 0` (dense) or `--sparse 1` (hash).
 Dense stores every variable of each sample, while hash stores only the variables
 of the clause that generated it and derives the rest on demand.
 
-## Note on tight (ε, δ) PAC bounds
-Burkhardt, Harris, and Schmitt (*Scalable Algorithms for Approximate DNF
-Model Counting*, Figure 1: n=15,000, m=11,250, ε=0.1, δ=0.05) speculate
-that Pepin will "become much slower for the tighter bounds ε=0.1, δ=0.05"
-than at the looser ε=0.8, δ=0.36 it was originally benchmarked on. It
-doesn't — wall times in seconds on monotone random instances:
-
-| k  | dense | hash |
-|---:|------:|-----:|
-|  3 |  8.29 | 3.82 |
-|  5 |  5.44 | 4.15 |
-|  8 |  4.20 | 4.34 |
-| 13 |  4.22 | 4.66 |
-| 21 |  3.60 | 4.70 |
-| 34 |  3.22 | 4.78 |
-
 ## Weighted Counting
 Pepin is a streaming, weighted approximate model. Because it works with data
 streams, you must declare the weights of all literals before you start the
