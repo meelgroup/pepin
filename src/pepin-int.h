@@ -273,9 +273,12 @@ struct BucketStats {
 
 class ElemDat {
 public:
-    explicit ElemDat (uint32_t  _dnf_cl_num)
-        : dnf_cl_num(_dnf_cl_num)
+    ElemDat (uint32_t _dnf_cl_num, uint32_t _level)
+        : level(_level), dnf_cl_num(_dnf_cl_num)
     {}
+
+    // drawn at creation: the sample is kept at levels <= level, see proofs/
+    uint32_t level;
 
     bool empty = false;
     uint32_t checked = 0;
@@ -292,23 +295,23 @@ public:
     {}
 
     // Returns a sample_idx (not a linear position).
-    uint64_t add_lazy_common(const uint64_t dnf_cl_num) {
+    uint64_t add_lazy_common(const uint64_t dnf_cl_num, const uint32_t level) {
         uint64_t at;
         if (empties.empty()) {
             st.slot_new++;
             at = elems.add_sample();
-            elems_dat.push_back(ElemDat(dnf_cl_num));
+            elems_dat.push_back(ElemDat(dnf_cl_num, level));
         } else {
             st.slot_reused++;
             at = empties.back();
             empties.pop_back();
             elems.reset_sample(at);
-            elems_dat[at] = ElemDat(dnf_cl_num);
+            elems_dat[at] = ElemDat(dnf_cl_num, level);
         }
         return at;
     }
 
-    uint64_t add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num);
+    uint64_t add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint32_t level);
     void set_val(uint64_t at, uint32_t var, value v) { elems.set(at, var, v); }
     uint64_t get_size() const { return size; }
     const BucketStats& stats() const { return st; }
@@ -327,7 +330,7 @@ public:
         size--;
     }
 
-    void remove_half(std::mt19937_64& mtrand);
+    void remove_below(const uint32_t level);
     void print_contents() const;
     void set_nvars(uint64_t _nvars) {
         assert(_nvars > 0);
@@ -400,10 +403,11 @@ public:
     }
 
     bool add_clause(const vector<Lit>& cl) override;
-    void magic(const vector<Lit>& cl, mpz_t ni);
+    void magic(const vector<Lit>& cl);
+    uint32_t draw_geom();
     void get_cl_precision(const vector<Lit>& cl, mpz_t cl_prec_out);
-    void poisson(mpz_t n_local, mpz_t samples_needed_out);
-    void add_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint64_t num_samples);
+    uint64_t poisson(mpz_t n_local);
+    void add_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num);
 
     void start();
     void compute_estimates() const;
@@ -467,6 +471,7 @@ private:
     double last_10k_time;
     uint64_t added_samples_during_processing = 0;
     std::mt19937_64 mtrand;
+    vector<uint32_t> new_levels;
 
     struct Stats {
         uint64_t cls_empty = 0;
@@ -488,8 +493,6 @@ private:
 
     //temporaries
     mpz_t n;
-    mpz_t ni_plus_bucketsz;
-    mpz_t ni;
     mpz_t tmp_z;
     vector<Lit> cl_tmp;
 

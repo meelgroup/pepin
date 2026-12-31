@@ -32,19 +32,14 @@
 #include <random>
 #include <cmath>
 #include <algorithm>
+#include <functional>
 
 using std::cout;
 using std::endl;
 
 using namespace PepinIntNS;
 
-// mpz_{get,set}_ui take unsigned long, which is 32 bits on Windows
-static uint64_t mpz_get_u64(const mpz_t z) {
-    if constexpr (sizeof(unsigned long) >= 8) return mpz_get_ui(z);
-    uint64_t r = 0;
-    mpz_export(&r, nullptr, -1, sizeof(r), 0, 0, z);
-    return r;
-}
+// mpz_set_ui takes unsigned long, which is 32 bits on Windows
 static void mpz_set_u64(mpz_t z, uint64_t v) {
     if constexpr (sizeof(unsigned long) >= 8) mpz_set_ui(z, v);
     else mpz_import(z, 1, -1, sizeof(v), 0, 0, &v);
@@ -66,20 +61,17 @@ uint32_t PepinIntNS::calc_k0(double epsilon, double delta) {
 }
 
 template<typename T>
-void Bucket<T>::remove_half(std::mt19937_64& mtrand) {
+void Bucket<T>::remove_below(const uint32_t level) {
     const auto orig_size = get_size();
+    if (orig_size == 0) return;
     const uint64_t n = elems.num_samples();
     for(uint64_t at = 0; at < n; at++) {
-        if (elems_dat[at].empty) continue;
-        int ok = mtrand()&1;
-        if (ok) continue;
+        if (elems_dat[at].empty || elems_dat[at].level >= level) continue;
         remove(at);
     }
     st.remove_half_calls++;
     st.removed_half += orig_size - get_size();
-    if (orig_size > 0) {
-        print_verb(2, " after: " << get_size() << " ratio: " << std::setprecision(2) << ((double)get_size()/(double)orig_size));
-    }
+    print_verb(2, " after: " << get_size() << " ratio: " << std::setprecision(2) << ((double)get_size()/(double)orig_size));
 }
 
 template<typename T>
@@ -191,7 +183,6 @@ PepinInt<StorageType>::PepinInt(const double _epsilon, const double _delta,
     mpz_set_ui(prod_precision, 1);
 
     //init ni
-    mpz_init(ni);
 
     mpq_init(constant_one);
     mpq_set_ui(constant_one, 1, 1);
@@ -200,7 +191,6 @@ PepinInt<StorageType>::PepinInt(const double _epsilon, const double _delta,
 
 
 
-    mpz_init(ni_plus_bucketsz);
 
 
     mpq_init(weigh_num_sols);
@@ -212,12 +202,10 @@ template<typename StorageType>
 PepinInt<StorageType>::~PepinInt()
 {
     mpq_clear(constant_one);
-    mpz_clear(ni);
     mpz_clear(prod_precision);
     mpq_clear(sampl_prob);
     mpz_clear(tmp_z);
     mpz_clear(n);
-    mpz_clear(ni_plus_bucketsz);
 
     // Return values freed
     mpq_clear(weigh_num_sols);
@@ -280,8 +268,21 @@ void PepinInt<StorageType>::get_cl_precision(const vector<Lit>& cl, mpz_t cl_pre
     }
 }
 
+// P(k) = 2^-(k+1), exactly: a zero word means 64 more tails
 template<typename StorageType>
-void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
+uint32_t PepinInt<StorageType>::draw_geom()
+{
+    uint32_t k = 0;
+    uint64_t w;
+    while ((w = mtrand()) == 0) k += 64;
+    return k + __builtin_ctzll(w);
+}
+
+// Each copy of a point is kept at levels sampl_prob_expbit..level, its level drawn once
+// when it is made; going up a level drops the copies whose level ran out. Fills
+// new_levels with the levels of the new copies to add.
+template<typename StorageType>
+void PepinInt<StorageType>::magic(const vector<Lit>& cl)
 {
     get_cl_precision(cl, n);
     print_verb(3, "Clause precision: " << n);
@@ -300,53 +301,40 @@ void PepinInt<StorageType>::magic(const vector<Lit>& cl, mpz_t samples_needed)
         target++;
         mpz_mul_2exp(tmp_z, tmp_z, 1);
     }
-    st.halve_quick += target - sampl_prob_expbit;
-    while (sampl_prob_expbit < target) {
-        sampl_prob_expbit++;
-        // an empty bucket stays empty, no need to scan its slots
-        if (bucket.get_size() == 0) {
-            sampl_prob_expbit = target;
-            break;
-        }
-        print_verb(1, "Removing half ... bucket size now: " << bucket.get_size()
-            << "  cl: " << num_cl_added + 1
+    if (target > sampl_prob_expbit) {
+        st.halve_quick += target - sampl_prob_expbit;
+        sampl_prob_expbit = target;
+        print_verb(1, "Going to level " << sampl_prob_expbit << " ... bucket size now: "
+            << bucket.get_size() << "  cl: " << num_cl_added + 1
             << "  T: " << std::fixed << std::setprecision(2) << cpuTime() << "s");
-        bucket.remove_half(mtrand);
+        bucket.remove_below(sampl_prob_expbit);
     }
     print_verb(2, "Sampl. prob is now: 2**-" << sampl_prob_expbit
         << " bucket size: " << bucket.get_size());
-    mpz_set_ui(ni_plus_bucketsz, 0);
 
-    poisson(n, samples_needed);
-
-    while(true)  {
-        mpz_add_ui(ni_plus_bucketsz, samples_needed, bucket.get_size());
-        print_verb(2, "bucket size: " << bucket.get_size());
-        print_verb(2, "ni_plus_bucketsz:" << ni_plus_bucketsz);
-        if (mpz_cmp_ui(ni_plus_bucketsz, thresh) < 0) {
-            print_verb(3, "Less than threshold " << thresh << " -> breaking");
-            break;
-        }
-
-        // binomial thinning: keeps Binomial/Poisson(n*p) exactly at n*p/2
-        std::binomial_distribution<uint64_t> thin(mpz_get_u64(samples_needed), 0.5);
-        mpz_set_u64(samples_needed, thin(mtrand));
+    const uint64_t num = poisson(n);
+    new_levels.resize(num);
+    for(auto& l: new_levels) l = sampl_prob_expbit + draw_geom();
+    std::sort(new_levels.begin(), new_levels.end(), std::greater<uint32_t>());
+    uint64_t alive = num; // new_levels[0..alive) are kept at the current level
+    while (alive + bucket.get_size() >= thresh) {
         sampl_prob_expbit++;
         st.halve_thresh++;
+        while (alive > 0 && new_levels[alive-1] < sampl_prob_expbit) alive--;
         print_verb(2, "Sampl. prob is now: 2**-" << sampl_prob_expbit
-        << " nvars-expprob = " << nvars-sampl_prob_expbit
-        << " bucket size: " << bucket.get_size());
+            << " bucket size: " << bucket.get_size() << " new: " << alive);
         if (bucket.get_size() > 0) {
-            print_verb(1, "Removing half ... bucket size now: " << bucket.get_size()
-                << "  cl: " << num_cl_added + 1
+            print_verb(1, "Going to level " << sampl_prob_expbit << " ... bucket size now: "
+                << bucket.get_size() << "  cl: " << num_cl_added + 1
                 << "  T: " << std::fixed << std::setprecision(2) << cpuTime() << "s");
         }
-        bucket.remove_half(mtrand);
+        bucket.remove_below(sampl_prob_expbit);
     }
+    new_levels.resize(alive);
 }
 
 template<typename StorageType>
-void PepinInt<StorageType>::poisson(mpz_t n_local, mpz_t samples_needed_out)
+uint64_t PepinInt<StorageType>::poisson(mpz_t n_local)
 {
     // center = n*2^-expbit; via the double mantissa, an mpq product would need a gcd
     long n_exp;
@@ -361,8 +349,8 @@ void PepinInt<StorageType>::poisson(mpz_t n_local, mpz_t samples_needed_out)
     }
     st.poisson_calls++;
     if (ni == 0) st.poisson_zero++;
-    mpz_set_u64(samples_needed_out, ni);
     print_verb(2, "Poisson mu: " << center << " drew: " << ni);
+    return ni;
 }
 
 struct SampleSorter {
@@ -401,9 +389,9 @@ struct SampleSorterGenpoint {
 };
 
 template<typename T>
-uint64_t Bucket<T>::add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num)
+uint64_t Bucket<T>::add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint32_t level)
 {
-    const uint64_t at = add_lazy_common(dnf_cl_num);
+    const uint64_t at = add_lazy_common(dnf_cl_num, level);
     auto sref = elems.sample_ref(at);
     for(const Lit l: cl) elems.set_ref(sref, l.var(), !l.sign());
     size++;
@@ -412,15 +400,12 @@ uint64_t Bucket<T>::add_lazy(const vector<Lit>& cl, const uint64_t dnf_cl_num)
 }
 
 template<typename StorageType>
-void PepinInt<StorageType>::add_samples(
-        const vector<Lit>& cl, const uint64_t dnf_cl_num, const uint64_t num)
+void PepinInt<StorageType>::add_samples(const vector<Lit>& cl, const uint64_t dnf_cl_num)
 {
     st.cls_got_samples++;
-    st.samples_added += num;
-    added_samples_during_processing += num;
-    for(uint64_t i = 0; i < num; i ++) {
-        bucket.add_lazy(cl, dnf_cl_num);
-    }
+    st.samples_added += new_levels.size();
+    added_samples_during_processing += new_levels.size();
+    for(const uint32_t l: new_levels) bucket.add_lazy(cl, dnf_cl_num, l);
 }
 
 template<typename T>
@@ -516,17 +501,9 @@ bool PepinInt<StorageType>::add_clause(const vector<Lit>& cl) {
         if (verbosity >= 3) bucket.print_contents();
 
         // Computing number of samples needed
-        magic(cl_tmp, ni);
-
-        print_verb(2, "Generating " << ni << " samples");
-        if (mpz_sizeinbase(ni, 2) > 64) {
-            cout << "ERROR: ni does not fit a long unsigned int! Value is:" << endl;
-            mpz_out_str(stdout, 10, ni);
-            cout << endl;
-            exit(-1);
-        }
-        const uint64_t num_samples = mpz_get_u64(ni);
-        if (num_samples > 0) add_samples(cl_tmp, num_cl_added, num_samples);
+        magic(cl_tmp);
+        print_verb(2, "Generating " << new_levels.size() << " samples");
+        if (!new_levels.empty()) add_samples(cl_tmp, num_cl_added);
     }
 
     num_cl_added++;
