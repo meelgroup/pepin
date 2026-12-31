@@ -3,7 +3,7 @@ add_test(NAME api COMMAND pepin-test-bin)
 find_package(Python3 COMPONENTS Interpreter)
 if (Python3_FOUND)
     add_test(NAME readme_cpp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/readme_cpp_test.py
-        ${PROJECT_SOURCE_DIR}/README.md ${CMAKE_CXX_COMPILER} ${PROJECT_BINARY_DIR}/include
+        ${PROJECT_SOURCE_DIR}/README.md ${CMAKE_CXX_COMPILER} "${PROJECT_BINARY_DIR}/include;${GMP_INCLUDE_DIRS};${GMPXX_INCLUDE_DIR}"
         $<TARGET_FILE:pepin> ${GMPXX_LIBRARY} ${GMP_LIBRARY})
     add_test(NAME cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli_test.py $<TARGET_FILE:pepin-bin>)
     add_test(NAME fuzz

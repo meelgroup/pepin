@@ -114,6 +114,13 @@ jobs:
       working-directory: project/build
       run: ctest -C ${{matrix.build_type}} --output-on-failure
 
+    - name: Backtrace of a crash
+      if: failure() && contains(matrix.os, 'macos')
+      working-directory: project/build
+      run: |
+        printf 'p dnf 5\n1 2 0\n-3 0\n' > t.dnf
+        lldb --batch -o run -o bt -o 'image list' -- ./pepin t.dnf
+
     - name: Fuzz
       if: "!contains(matrix.os, 'windows')"
       working-directory: project/build
