@@ -116,18 +116,9 @@
         <div>
             <label>Sample representation:</label>
             <div class="radio-group">
-                <label><input type="radio" name="repr" value="0" checked>Dense</label>
+                <label><input type="radio" name="repr" value="auto" checked>Automatic</label>
+                <label><input type="radio" name="repr" value="0">Dense</label>
                 <label><input type="radio" name="repr" value="1">Hash</label>
-            </div>
-            <div style="font-size: 0.9em; color: #555; margin-top: 8px;">
-                <strong>Which to pick:</strong>
-                <ul style="margin: 4px 0 0 18px; padding: 0;">
-                    <li><strong>Dense (default)</strong> — best for small or moderate
-                        <code>nvars</code> (≤ ~15k). Fastest per-sample access.</li>
-                    <li><strong>Hash</strong> — best when <code>nvars</code> is large
-                        or clauses are short. Per-sample memory is bounded by clause
-                        length, not <code>nvars</code>.</li>
-                </ul>
             </div>
         </div>
 
@@ -257,7 +248,7 @@
                     case 'ready':
                         //console.log('ready. Sending input:', inputContent);
                         const reprChoice = document.querySelector('input[name="repr"]:checked');
-                        const sparseVal = reprChoice ? reprChoice.value : '0';
+                        const sparseVal = reprChoice ? reprChoice.value : 'auto';
                         worker.postMessage({
                             type: 'run',
                             input: inputContent,

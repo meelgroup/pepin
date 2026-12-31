@@ -49,7 +49,7 @@ int seed = 1;
 double epsilon = 0.5;
 double delta = 0.36;
 PepinNS::Pepin* dnfs;
-int use_sparse = 0;
+string sparse = "auto";
 
 #define myopt(name, var, fun, hhelp) \
     program.add_argument(name) \
@@ -80,7 +80,10 @@ void add_dnfs_options() {
     myopt2("--epsilon","-e", epsilon, atof, "epsilon");
     myopt2("--delta","-d", delta, atof, "delta");
     myopt2("--seed","-s", seed, atoi, "Seed");
-    myopt("--sparse", use_sparse, atoi, "Sample representation: 0=dense (default), 1=hash (2 is an alias)");
+    program.add_argument("--sparse")
+        .action([&](const auto& a) {sparse = a;})
+        .default_value(sparse)
+        .help("Sample representation: auto, 0=dense, 1=hash (2 is an alias)");
 
     program.add_argument("files").remaining().help("input file and output file");
 }
@@ -151,12 +154,12 @@ int main(int argc, char** argv)
         exit(-1);
     }
     PepinNS::RepresentationType repr;
-    const char* repr_name = "DENSE";
+    if (sparse == "auto") repr = PepinNS::RepresentationType::AUTO;
+    else if (sparse == "0") repr = PepinNS::RepresentationType::DENSE;
     // 1 used to be a separate "sparse" mode, superseded by hash
-    if (use_sparse == 1 || use_sparse == 2) { repr = PepinNS::RepresentationType::HASH; repr_name = "HASH"; }
-    else if (use_sparse == 0) { repr = PepinNS::RepresentationType::DENSE; }
+    else if (sparse == "1" || sparse == "2") repr = PepinNS::RepresentationType::HASH;
     else {
-        cout << "ERROR: --sparse must be 0 (dense) or 1 (hash)" << endl;
+        cout << "ERROR: --sparse must be auto, 0 (dense) or 1 (hash)" << endl;
         exit(-1);
     }
     dnfs = new PepinNS::Pepin(epsilon, delta, seed, verb, repr);
@@ -175,7 +178,7 @@ int main(int argc, char** argv)
     double starTime = cpuTime();
     cout << "c [dnfs] using epsilon: " << epsilon
         << " delta: "<< delta << " seed: " << seed
-        << " representation: " << repr_name << endl;
+        << " representation: " << (sparse == "auto" ? "AUTO" : sparse == "0" ? "DENSE" : "HASH") << endl;
 
     //parsing the input
     vector<std::string> files;

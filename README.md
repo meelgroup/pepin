@@ -67,31 +67,11 @@ twice. So the exact number is: 327680. Hence, we over-approximated a bit here.
 The error is `1.0-348672/327680=-0.064`, so about 6.4%. This is well below the
 advertised 15% error allowed (i.e. epsilon 0.15).
 
-## Sample Representation Modes
-Pepin keeps a bucket of in-progress samples in memory while it streams the
-input. Two internal representations are available via `--sparse N`; both
-return the same approximate count (within the ε / δ envelope) and support
-weights, they differ only in time and memory:
-
-- `--sparse 0` — **dense** (default). Each sample is `nvars`-wide, packed at
-  2 bits per variable. Per-sample memory grows linearly in `nvars`.
-- `--sparse 1` — **hash**. Each sample stores a 64-bit seed plus the sorted
-  list of variables pinned by its clause. Unpinned variables are derived on
-  demand from `hash(seed, var)` and the variable's weight, so samples are
-  read-only during the bucket scan. Per-sample memory does not depend on
-  `nvars`. (`--sparse 2` is accepted as an alias.)
-
-Use hash when `nvars` is large or clauses are short. Random monotone
-instances, 50k clauses, ε=0.1, δ=0.05, CPU seconds:
-
-| nvars | k=2   | k=3   | k=5   | k=8   |
-|------:|------:|------:|------:|------:|
-| 10k   | 160 / 22  | 131 / 26  | 104 / 35  | 88 / 27   |
-| 100k  | >600 / 27 | >600 / 32 | 352 / 39  | 173 / 51  |
-| 1M    | OOM / 42  | OOM / 40  | OOM / 43  | OOM / 45  |
-
-(dense / hash; OOM = over 3.5 GB, hash used ≤ 27 MB). Dense can still be
-slightly faster on small `nvars` with wide clauses, see below.
+## Sample Representation
+Pepin automatically picks how it stores its samples. If you suspect the other
+representation could be faster, try `--sparse 0` (dense) or `--sparse 1` (hash).
+Dense stores every variable of each sample, while hash stores only the variables
+of the clause that generated it and derives the rest on demand.
 
 ## Note on tight (ε, δ) PAC bounds
 Burkhardt, Harris, and Schmitt (*Scalable Algorithms for Approximate DNF

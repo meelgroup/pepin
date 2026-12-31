@@ -50,6 +50,13 @@ static void mpz_set_u64(mpz_t z, uint64_t v) {
     else mpz_import(z, 1, -1, sizeof(v), 0, 0, &v);
 }
 
+uint64_t PepinIntNS::calc_thresh(uint32_t n_cls, double epsilon, double delta) {
+    const uint64_t t = (int)(4.0*(std::log2(n_cls+1)/
+        (epsilon*epsilon))*std::log2(1.0/delta));
+    // loose eps/delta with few clauses rounds to 0, which never terminates
+    return std::max<uint64_t>(t, 16);
+}
+
 template<typename T>
 void Bucket<T>::remove_half(std::mt19937_64& mtrand) {
     const auto orig_size = get_size();
@@ -157,10 +164,7 @@ void Bucket<T>::print_contents() const {
 
 template<typename StorageType>
 void PepinInt<StorageType>::set_n_cls(uint32_t n_cls) {
-    thresh = (int)(4.0*(std::log2(n_cls+1)/
-        (epsilon*epsilon))*std::log2(1.0/delta));
-    // loose eps/delta with few clauses rounds to 0, which never terminates
-    thresh = std::max<uint64_t>(thresh, 16);
+    thresh = calc_thresh(n_cls, epsilon, delta);
     print_verb(2, "Threshold computed: " << thresh
     << " -- cl num: " << n_cls
     << " epsilon: " << std::setprecision(5) << epsilon

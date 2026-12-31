@@ -34,7 +34,8 @@ namespace PepinNS {
 
 enum class RepresentationType {
     DENSE = 0,
-    HASH = 2
+    HASH = 2,
+    AUTO = 3 // picked from nvars, number of clauses, epsilon and delta
 };
 
 struct PepinPrivate;
@@ -122,7 +123,7 @@ inline std::ostream& operator<<(std::ostream& co, const std::vector<Lit>& lits)
 
 struct Pepin {
     Pepin(const double epsilon = 0.5, const double delta = 0.5, const uint32_t seed = 1,
-              const uint32_t verbosity = 0, const RepresentationType repr = RepresentationType::DENSE);
+              const uint32_t verbosity = 0, const RepresentationType repr = RepresentationType::AUTO);
     ~Pepin();
 
     uint32_t new_vars(const uint32_t n);
