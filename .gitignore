@@ -6,3 +6,5 @@ html/*.js
 html/*.wasm
 .claude/
 CLAUDE.md
+html/js/
+html/node_modules/
